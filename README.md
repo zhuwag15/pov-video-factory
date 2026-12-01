@@ -17,6 +17,9 @@ Web app tạo video POV affiliate (TikTok/Shopee, dọc 9:16) từ **một ảnh
 
 ### Docker (homelab / Proxmox)
 
+**Hướng dẫn từng bước lên Proxmox: [docs/DEPLOY-PROXMOX.md](docs/DEPLOY-PROXMOX.md)** (tạo VM, Tailscale, deploy key, script cài 1 lệnh, chạy thử Mock → AI → Muse thật).
+
+
 ```bash
 cp .env.example .env        # đặt APP_PASSWORD nếu mở ra ngoài LAN
 docker compose up -d --build

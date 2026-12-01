@@ -180,11 +180,20 @@ function renderJob() {
     const src = fileUrl(job.id, job.final, Math.round(job.updated_at));
     if (v.dataset.src !== src) { v.src = src; v.dataset.src = src; }
     $("#final-dl").href = fileUrl(job.id, job.final) + "?download=1";
-    $("#final-len").textContent = job.final_duration ? `${job.final_duration} giây` : "";
+    if (!job.merge) $("#final-len").textContent = job.final_duration ? `${job.final_duration} giây` : "";
   }
 
+  const allDone = clips.length && clips.every(c => c.status === "done");
+  const rm = $("#btn-remerge");
+  rm.hidden = !allDone || active;
+  if (job.merge) {
+    const m = job.merge;
+    $("#final-len").textContent = `${job.final_duration} giây · ` + (m.mode === "smooth"
+      ? `ghép mượt, crossfade ${m.xfade_sec}s${m.loudnorm ? ", chuẩn âm lượng" : ""}` : "ghép nhanh");
+  }
   const startBtn = $("#btn-start");
   startBtn.disabled = active || !clips.length;
+  startBtn.hidden = !!allDone && !active;
   startBtn.textContent = active ? "Đang tạo…" :
     job.status === "done" ? "Tạo lại các clip chưa xong" :
     clips.some(c => c.status === "done" || c.task_id) ? "Chạy tiếp" : "Bắt đầu tạo video";
@@ -285,6 +294,13 @@ $("#btn-start").addEventListener("click", async () => {
     startPoll();
   } catch (e) { toast(e.message, true); }
 });
+$("#btn-remerge").addEventListener("click", async e => {
+  busy(e.target, true);
+  $("#job-step").textContent = "Đang ghép lại…";
+  try { job = await api(`/api/jobs/${job.id}/remerge`, { method: "POST" }); renderJob(); toast("Đã ghép lại"); }
+  catch (err) { toast(err.message, true); }
+  finally { busy(e.target, false); }
+});
 $("#btn-delete").addEventListener("click", async () => {
   if (!confirm("Xóa job này và toàn bộ video?")) return;
   try { await api("/api/jobs/" + job.id, { method: "DELETE" }); location.hash = "#/history"; }
@@ -331,43 +347,183 @@ async function loadHistory() {
 
 // ------------------------------------------------------------- settings
 const form = $("#settings-form");
+let presets = { vision: {}, muse: {} };
+let saved = null; // cai dat dang luu tren server
+const MERGE_MODES = {
+  smooth: { label: "Mượt (khuyên dùng)", desc: "Bỏ vài frame trùng ở đầu mỗi clip, crossfade hình và tiếng ở chỗ nối, chuẩn âm lượng cả video, encode 1 lần. Mỗi chỗ nối làm video ngắn đi bằng độ dài crossfade." },
+  fast: { label: "Nhanh (cắt thẳng)", desc: "Chuẩn hóa từng clip cùng 1 profile rồi nối bằng stream copy. Nhanh nhất nhưng có thể thấy khựng hoặc nghe 'tạch' ở chỗ nối." },
+};
+
+function setPills(group, options, value, onPick) {
+  const box = $(`.pills[data-group="${group}"]`, form);
+  box.innerHTML = "";
+  Object.entries(options).forEach(([k, v]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pill" + (k === value ? " on" : "");
+    b.textContent = v.label;
+    b.onclick = () => {
+      $$(".pill", box).forEach(x => x.classList.remove("on"));
+      b.classList.add("on");
+      form.elements[group].value = k;
+      onPick && onPick(k, true);
+    };
+    box.appendChild(b);
+  });
+  form.elements[group].value = value;
+}
+
+function setModels(models, current) {
+  const sel = $("#vision-model");
+  const list = [...new Set([current, ...models].filter(Boolean))];
+  sel.innerHTML = list.map(m => `<option value="${m}">${m}</option>`).join("") ||
+    '<option value="">(bấm “Kiểm tra” để tải danh sách)</option>';
+  if (current) sel.value = current;
+}
+
+function keyState(sec, provider) {
+  const el = $(`[data-keystate="${sec}"]`, form);
+  const st = saved && saved[sec];
+  const same = st && st.provider === provider;
+  if (same && st.api_key_set) { el.className = "state-ok"; el.textContent = "✓ Đã lưu key " + st.api_key; }
+  else { el.className = "state-no"; el.textContent = "Chưa có key"; }
+}
+
+function onVisionProvider(k, picked) {
+  const p = presets.vision[k] || {};
+  const none = k === "none";
+  $('.keybox[data-sec="vision"]', form).hidden = none;
+  const key = form.elements["vision.api_key"];
+  key.placeholder = p.key_hint ? `Dán key vào đây (${p.key_hint})` : "Dán key vào đây";
+  const a = $('[data-keyurl="vision"]', form);
+  a.hidden = !p.key_url; a.href = p.key_url || "#";
+  if (picked) {
+    form.elements["vision.base_url"].value = k === "custom" ? form.elements["vision.base_url"].value : "";
+    const keep = saved && saved.vision.provider === k ? saved.vision.model : (p.models || [])[0];
+    setModels(p.models || [], keep);
+    key.value = "";
+    msg("vision", "");
+  }
+  keyState("vision", k);
+}
+
+function onMuseProvider(k) {
+  const p = presets.muse[k] || {};
+  const mock = k === "mock";
+  $('.keybox[data-sec="muse"]', form).hidden = mock;
+  const a = $('[data-keyurl="muse"]', form);
+  a.hidden = !p.key_url; a.href = p.key_url || "#";
+  $("#muse-models").innerHTML = (p.models || []).map(m => `<option value="${m}">`).join("");
+  keyState("muse", k);
+}
+
+function onMergeMode(k) {
+  $("#merge-desc").textContent = MERGE_MODES[k].desc;
+  $("#smooth-opts").hidden = k !== "smooth";
+}
+
+function msg(sec, text, ok) {
+  const el = $(`[data-msg="${sec}"]`, form);
+  el.textContent = text || "";
+  el.className = "checkmsg" + (text ? (ok ? " ok" : " bad") : "");
+}
+
+function updateSTotal() {
+  const n = +form.elements["muse.clips"].value || 0, sec = +form.elements["muse.clip_seconds"].value || 0;
+  $("#s-total").textContent = `≈ ${n * sec} giây / video`;
+}
+form.elements["muse.clips"].addEventListener("input", updateSTotal);
+form.elements["muse.clip_seconds"].addEventListener("input", updateSTotal);
+
 async function loadSettings() {
   try {
-    const s = await api("/api/settings");
-    $$("[name]", form).forEach(el => {
-      const [sec, key] = el.name.split(".");
-      const v = s[sec] ? s[sec][key] : "";
-      el.value = key === "api_key" ? "" : (v ?? "");
-    });
-    $$("[data-keyhint]", form).forEach(el => {
-      const sec = el.dataset.keyhint;
-      el.textContent = s[sec].api_key_set ? `(đã lưu ${s[sec].api_key})` : "(chưa có)";
-    });
-  } catch (e) { toast(e.message, true); }
+    [saved, presets] = await Promise.all([api("/api/settings"), api("/api/providers")]);
+  } catch (e) { return toast(e.message, true); }
+  $$("[name]", form).forEach(el => {
+    const [sec, key] = el.name.split(".");
+    const v = saved[sec] ? saved[sec][key] : "";
+    if (el.type === "checkbox") el.checked = !!v;
+    else if (key !== "api_key" && el.tagName !== "SELECT" || el.name === "muse.aspect_ratio") el.value = v ?? "";
+  });
+  form.elements["muse.api_key"].value = "";
+  form.elements["vision.api_key"].value = "";
+  setPills("muse.provider", presets.muse, saved.muse.provider, onMuseProvider);
+  setPills("vision.provider", presets.vision, saved.vision.provider, onVisionProvider);
+  setPills("merge.mode", MERGE_MODES, saved.merge.mode, onMergeMode);
+  onMuseProvider(saved.muse.provider);
+  onVisionProvider(saved.vision.provider, false);
+  setModels((presets.vision[saved.vision.provider] || {}).models || [], saved.vision.model);
+  onMergeMode(saved.merge.mode);
+  msg("muse", ""); msg("vision", "");
+  updateSTotal();
 }
-$$("[data-preset]", form).forEach(b => b.addEventListener("click", () => {
-  const p = PRESETS[b.dataset.preset];
-  form.elements["vision.provider"].value = p.provider;
-  form.elements["vision.base_url"].value = p.base_url;
-  form.elements["vision.model"].value = p.model;
-}));
-form.addEventListener("submit", async e => {
-  e.preventDefault();
+
+function readForm() {
   const body = {};
   $$("[name]", form).forEach(el => {
     const [sec, key] = el.name.split(".");
     body[sec] = body[sec] || {};
-    body[sec][key] = el.type === "number" ? Number(el.value) : el.value;
+    body[sec][key] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
   });
+  const custom = $("#vision-model-custom").value.trim();
+  if (custom) body.vision.model = custom;
+  return body;
+}
+
+async function saveSettings(quiet) {
+  saved = await api("/api/settings", { method: "PUT", json: readForm() });
+  form.elements["muse.api_key"].value = "";
+  form.elements["vision.api_key"].value = "";
+  $("#vision-model-custom").value = "";
+  keyState("muse", saved.muse.provider);
+  keyState("vision", saved.vision.provider);
+  if (!quiet) toast("Đã lưu cài đặt");
+  refreshBanner();
+}
+
+$$("[data-check]", form).forEach(btn => btn.addEventListener("click", async () => {
+  const sec = btn.dataset.check;
+  const body = readForm()[sec];
+  busy(btn, true);
+  msg(sec, "Đang kiểm tra…", true);
   try {
-    await api("/api/settings", { method: "PUT", json: body });
-    toast("Đã lưu cài đặt");
-    loadSettings();
-  } catch (err) { toast(err.message, true); }
+    const r = await api(`/api/providers/${sec}/check`, { method: "POST", json: body });
+    if (sec === "vision" && r.models && r.models.length) {
+      const p = presets.vision[body.provider] || {};
+      const cur = $("#vision-model").value;
+      const pick = r.models.includes(cur) ? cur : (p.models || []).find(m => r.models.includes(m)) || r.models[0];
+      setModels(r.models, pick);
+    }
+    if (r.ok) {
+      await saveSettings(true);
+      msg(sec, "✓ " + r.message + " Đã lưu.", true);
+    } else {
+      msg(sec, r.message, false);
+    }
+  } catch (e) { msg(sec, e.message, false); }
+  finally { busy(btn, false); }
+}));
+
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  try { await saveSettings(); } catch (err) { toast(err.message, true); }
 });
+
+async function refreshBanner() {
+  const b = $("#setup-banner");
+  try {
+    const s = saved || await api("/api/settings");
+    const need = [];
+    if (s.muse.provider !== "mock" && !s.muse.api_key_set) need.push("key Muse");
+    if (s.vision.provider !== "none" && !s.vision.api_key_set) need.push("key AI nhận diện");
+    b.hidden = !need.length;
+    b.innerHTML = need.length ? `Chưa có ${need.join(" và ")}. <a href="#/settings">Vào Cài đặt API</a> → chọn nhà cung cấp → dán key → <b>Kiểm tra &amp; lưu</b>.` : "";
+  } catch (_) { b.hidden = true; }
+}
 
 // ------------------------------------------------------------- boot
 (async () => {
   try { categories = await api("/api/categories"); } catch (_) { categories = []; }
   route();
+  refreshBanner();
 })();

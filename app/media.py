@@ -17,6 +17,14 @@ TARGET_W, TARGET_H = 720, 1280
 MAX_REF_BYTES = 3 * 1024 * 1024  # Muse gioi han tong 11 MiB cho tat ca anh
 
 
+FPS = 30
+# Profile encode co dinh cho MOI doan -> concat demuxer -c copy khong vo hinh o cho noi
+VIDEO_ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high",
+             "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", str(FPS * 2), "-keyint_min", str(FPS * 2),
+             "-sc_threshold", "0", "-video_track_timescale", "15360"]
+AUDIO_ENC = ["-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2"]
+
+
 class MediaError(RuntimeError):
     pass
 
@@ -66,7 +74,7 @@ def small_preview_uri(path, max_side=1024):
 
 
 def probe(path):
-    p = _run([FFPROBE, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height",
+    p = _run([FFPROBE, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,duration",
               "-of", "json", str(path)], timeout=60)
     info = json.loads(p.stdout or "{}")
     streams = info.get("streams", [])
@@ -75,6 +83,7 @@ def probe(path):
         "duration": float((info.get("format") or {}).get("duration") or 0),
         "width": v.get("width"),
         "height": v.get("height"),
+        "vduration": float(v.get("duration") or 0),
         "has_audio": any(s.get("codec_type") == "audio" for s in streams),
         "has_video": bool(v),
     }
@@ -96,24 +105,26 @@ def extract_last_frame(video, dst):
     return dst
 
 
-def normalize_clip(src, dst, w=TARGET_W, h=TARGET_H, fps=30):
-    """Dua moi clip ve cung kich thuoc/fps/codec/audio de ghep khong loi."""
+def _vnorm(w=TARGET_W, h=TARGET_H, fps=FPS):
+    return ("scale=%d:%d:force_original_aspect_ratio=decrease,"
+            "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=%d,format=yuv420p" % (w, h, w, h, fps))
+
+
+def normalize_clip(src, dst, w=TARGET_W, h=TARGET_H, fps=FPS):
+    """Dua moi clip ve cung kich thuoc/fps/SAR/GOP/timebase/audio de concat -c copy khong loi."""
     info = probe(src)
-    vf = ("scale=%d:%d:force_original_aspect_ratio=decrease,"
-          "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=%d,format=yuv420p" % (w, h, w, h, fps))
     cmd = [FFMPEG, "-y", "-v", "error", "-i", str(src)]
     if not info["has_audio"]:
         cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
     cmd += ["-map", "0:v:0", "-map", "0:a:0" if info["has_audio"] else "1:a:0",
-            "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-            "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
+            "-vf", _vnorm(w, h, fps)] + VIDEO_ENC + AUDIO_ENC + [
             "-shortest", "-movflags", "+faststart", str(dst)]
     _run(cmd)
     return dst
 
 
 def concat_clips(clips, dst, workdir):
-    """Ghep cac clip thanh 1 video. Chuan hoa truoc roi concat demuxer -c copy."""
+    """Che do NHANH: chuan hoa tung doan cung 1 profile roi concat demuxer -c copy (cat thang)."""
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
     normed = []
@@ -129,6 +140,80 @@ def concat_clips(clips, dst, workdir):
     for n in normed:
         n.unlink(missing_ok=True)
     return dst
+
+
+def _clip_dur(info):
+    """Uu tien thoi luong stream video (format duration co the dai hon vi audio)."""
+    return max(0.1, float(info.get("vduration") or info["duration"] or 0))
+
+
+def seam_plan(durations, xfade, trim_sec):
+    """
+    Tinh thoi luong tung doan sau khi cat frame trung + offset xfade theo THOI LUONG THAT.
+    Tra ve (lens, offsets, total, xfade_thuc_te). offsets[k] = thoi diem bat dau chuyen sang doan k+1.
+    """
+    lens = [max(0.1, d - (trim_sec if i else 0.0)) for i, d in enumerate(durations)]
+    x = max(0.0, min(xfade, min(lens) / 2.0 - 0.05)) if len(lens) > 1 else 0.0
+    offsets, acc = [], lens[0]
+    for L in lens[1:]:
+        offsets.append(round(acc - x, 4))
+        acc += L - x
+    return lens, offsets, round(acc, 4), x
+
+
+def concat_smooth(clips, dst, xfade=0.3, trim_frames=3, loudnorm=True, w=TARGET_W, h=TARGET_H, fps=FPS):
+    """
+    Che do MUOT: 1 lan encode duy nhat.
+      - chuan hoa tung doan (scale/pad/SAR/fps/yuv420p, audio 44.1k stereo; thieu tieng -> chen im lang)
+      - doan 2..n: bo trim_frames frame dau (gan trung frame cuoi doan truoc -> tranh 1 nhip dung hinh)
+      - xfade hinh + acrossfade tieng o moi cho noi, offset tinh tu thoi luong that (ffprobe)
+      - loudnorm I=-14 TP=-1.5 cho ca track, GOP/timebase co dinh, +faststart
+    """
+    clips = [str(c) for c in clips]
+    infos = [probe(c) for c in clips]
+    trim_sec = trim_frames / float(fps)
+    lens, offsets, total, x = seam_plan([_clip_dur(i) for i in infos], xfade, trim_sec)
+
+    cmd = [FFMPEG, "-y", "-v", "error"]
+    for c in clips:
+        cmd += ["-i", c]
+    silent = {}
+    for i, info in enumerate(infos):
+        if not info["has_audio"]:
+            silent[i] = len(clips) + len(silent)
+            cmd += ["-f", "lavfi", "-t", "%.3f" % (_clip_dur(info) + 1), "-i",
+                    "anullsrc=channel_layout=stereo:sample_rate=44100"]
+
+    f = []
+    for i, L in enumerate(lens):
+        st = trim_sec if i else 0.0
+        f.append("[%d:v]%s,trim=start=%.4f:duration=%.4f,setpts=PTS-STARTPTS[v%d]"
+                 % (i, _vnorm(w, h, fps), st, L, i))
+        ain = silent.get(i, i)
+        f.append("[%d:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
+                 "atrim=start=%.4f,asetpts=PTS-STARTPTS,apad,atrim=duration=%.4f[a%d]"
+                 % (ain, st, L, i))
+    if len(clips) == 1:
+        vlast, alast = "v0", "a0"
+    elif x > 0:
+        vlast, alast = "v0", "a0"
+        for k, off in enumerate(offsets, 1):
+            f.append("[%s][v%d]xfade=transition=fade:duration=%.3f:offset=%.4f[vx%d]" % (vlast, k, x, off, k))
+            f.append("[%s][a%d]acrossfade=d=%.3f:c1=tri:c2=tri[ax%d]" % (alast, k, x, k))
+            vlast, alast = "vx%d" % k, "ax%d" % k
+    else:
+        ins = "".join("[v%d][a%d]" % (i, i) for i in range(len(clips)))
+        f.append("%sconcat=n=%d:v=1:a=1[vc][ac]" % (ins, len(clips)))
+        vlast, alast = "vc", "ac"
+    if loudnorm:
+        f.append("[%s]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100[aout]" % alast)
+    else:
+        f.append("[%s]anull[aout]" % alast)
+
+    cmd += ["-filter_complex", ";".join(f), "-map", "[%s]" % vlast, "-map", "[aout]"]
+    cmd += VIDEO_ENC + AUDIO_ENC + ["-t", "%.4f" % total, "-movflags", "+faststart", str(dst)]
+    _run(cmd, timeout=1800)
+    return {"duration": total, "xfade": x, "seams": len(offsets)}
 
 
 def make_mock_clip(ref_image, dst, seconds, label=""):

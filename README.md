@@ -7,7 +7,7 @@ Web app tạo video POV affiliate (TikTok/Shopee, dọc 9:16) từ **một ảnh
 3. **Gọi Muse Video** (`muse-video-ext` qua APIMart) để tạo **4 clip × 10 giây** (chỉnh được):
    - clip 1: ảnh tham chiếu là ảnh sản phẩm (đã đưa về 9:16, nền mờ, không cắt mất sản phẩm)
    - clip k: ảnh tham chiếu là **khung hình cuối của clip k−1** + ảnh sản phẩm
-4. **Ghép** các clip bằng ffmpeg thành một video khoảng 40 giây (720×1280, 30 fps, AAC).
+4. **Ghép** các clip bằng ffmpeg thành một video khoảng 39 giây (720×1280, 30 fps). Mặc định có crossfade ở chỗ nối và chuẩn âm lượng.
 
 ```
 ảnh ──► AI nhận diện ──► prompt ×4 ──► Muse clip 1 ──► frame cuối ──► Muse clip 2 ──► … ──► ffmpeg ghép ──► final.mp4
@@ -34,16 +34,35 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-## Cài đặt API (tab "Cài đặt API")
+## Cài đặt API: chọn, dán key, chạy
 
-| Mục | Ghi chú |
-|---|---|
-| **Muse Video** | Base URL `https://api.apimart.ai`, model `muse-video-ext`. Lấy API key ở APIMart. Chế độ **Mock** tạo clip giả bằng ffmpeg để thử toàn bộ luồng mà không tốn tiền. |
-| **AI nhận diện** | Dùng mọi API tương thích OpenAI Chat Completions (OpenAI, Gemini, OpenRouter…) hoặc Anthropic Claude. Có nút mẫu nhanh. Chọn "Không dùng AI" nếu muốn tự nhập thông tin sản phẩm. |
+Vào tab **Cài đặt API**:
 
-- API key được lưu trên server (`data/settings.json`, quyền 600). Trình duyệt chỉ nhận lại dạng đã che `****1234`.
-- Có thể đặt `MUSE_API_KEY` / `VISION_API_KEY` trong `.env`. Biến môi trường được ưu tiên hơn file.
+1. **Muse:** chọn *Muse Video (APIMart)* → dán key → **Kiểm tra & lưu**. Chọn *Mock* nếu muốn thử luồng không tốn tiền.
+2. **AI nhận diện:** bấm chọn **OpenAI**, **Google Gemini**, **Anthropic Claude**, **OpenRouter** hoặc *Khác (tương thích OpenAI)* → dán key → **Kiểm tra & lưu**. App tự điền Base URL, kiểm tra key và **tải danh sách model thật** từ nhà cung cấp, chỉ giữ model nhìn được ảnh. Sau đó chọn model trong danh sách.
+3. Mỗi nhà cung cấp có link **"Lấy key ở đâu?"**.
+
+Chi tiết:
+- Key chỉ được lưu khi kiểm tra thành công, hoặc khi bấm **Lưu tất cả**. Key lưu trên server (`data/settings.json`, quyền 600), trình duyệt chỉ thấy `****1234`.
+- Đổi sang nhà cung cấp AI khác mà không dán key mới thì key cũ bị bỏ, để không lỡ gửi key OpenAI sang Gemini.
+- Kiểm tra key Muse **không tạo task và không tốn tiền**: app hỏi một task không tồn tại. Trả 401/403 là key sai.
+- Base URL và model nằm trong mục **Nâng cao**. Có thể đặt `MUSE_API_KEY` / `VISION_API_KEY` trong `.env`, biến môi trường được ưu tiên hơn file.
 - `APP_PASSWORD` bật đăng nhập Basic Auth cho toàn bộ app.
+
+## Ghép video: 2 chế độ
+
+| Chế độ | Cách làm | Khi nào dùng |
+|---|---|---|
+| **Mượt** (mặc định) | Một lần encode: chuẩn hóa từng đoạn (scale/pad/SAR/fps/yuv420p, audio 44.1k stereo, thiếu tiếng thì chèn im lặng) → bỏ 3 frame đầu clip 2..n (gần trùng frame cuối clip trước, tránh nhịp đứng hình) → `xfade` + `acrossfade` 0,3 giây ở mỗi chỗ nối, offset tính từ thời lượng thật đo bằng `ffprobe` → `loudnorm=I=-14:TP=-1.5` | Video đăng TikTok/Shopee |
+| **Nhanh** | Encode từng đoạn cùng một profile, rồi concat demuxer `-c copy` | Cần nhanh, chấp nhận cắt thẳng |
+
+Cả hai chế độ đều ghim cố định profile encode: H.264 high, yuv420p, 30 fps, GOP 60 (`-g 60 -keyint_min 60 -sc_threshold 0`), timebase `1/15360`, AAC 44.1 kHz stereo, `+faststart`.
+
+Mỗi chỗ nối ở chế độ Mượt làm video ngắn đi `crossfade + frame bỏ` (mặc định 0,4 giây). 4 clip × 10 giây ra khoảng 38,8 giây.
+
+Nút **Ghép lại** trong job ghép lại các clip đã có theo chế độ đang chọn trong Cài đặt, **không gọi Muse**. Dùng để thử Mượt với Nhanh, hoặc đổi độ dài crossfade.
+
+Chưa làm khớp màu tự động giữa các clip (`eq`/`colorbalance`), vì tự khớp histogram dễ làm sai tông màu sản phẩm, đúng thứ prompt đang yêu cầu giữ nguyên.
 
 ## Muse API dùng thế nào
 
@@ -73,7 +92,8 @@ app/
   jobs.py        job, hàng đợi, pipeline nối clip
   muse.py        client Muse (APIMart) + client mock
   vision.py      AI nhận diện ảnh (OpenAI-compatible / Anthropic)
-  media.py       ffmpeg/Pillow: ảnh 9:16, frame cuối, ghép clip
+  providers.py   danh sách nhà cung cấp, kiểm tra key, tải danh sách model
+  media.py       ffmpeg/Pillow: ảnh 9:16, frame cuối, ghép Nhanh/Mượt
   pov_prompt.py  bộ sinh prompt (bản đã sửa lỗi, dùng được cả CLI)
   config.py      cài đặt
   static/        giao diện (HTML/CSS/JS thuần)

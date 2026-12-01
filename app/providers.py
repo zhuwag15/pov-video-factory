@@ -1,0 +1,164 @@
+# -*- coding: utf-8 -*-
+"""Danh sach nha cung cap AI + kiem tra key + tai danh sach model -> 'chon, dan key la chay'."""
+import httpx
+
+# protocol: "openai" (Chat Completions) | "anthropic" (Messages)
+VISION_PROVIDERS = {
+    "openai": {
+        "label": "OpenAI (GPT)",
+        "protocol": "openai",
+        "base_url": "https://api.openai.com/v1",
+        "models": ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"],
+        "key_url": "https://platform.openai.com/api-keys",
+        "key_hint": "sk-...",
+    },
+    "gemini": {
+        "label": "Google Gemini",
+        "protocol": "openai",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "models": ["gemini-2.5-flash", "gemini-2.5-pro"],
+        "key_url": "https://aistudio.google.com/apikey",
+        "key_hint": "AIza...",
+    },
+    "anthropic": {
+        "label": "Anthropic Claude",
+        "protocol": "anthropic",
+        "base_url": "https://api.anthropic.com",
+        "models": ["claude-haiku-5-5", "claude-sonnet-5-5"],
+        "key_url": "https://console.anthropic.com/settings/keys",
+        "key_hint": "sk-ant-...",
+    },
+    "openrouter": {
+        "label": "OpenRouter (nhiều hãng, 1 key)",
+        "protocol": "openai",
+        "base_url": "https://openrouter.ai/api/v1",
+        "models": ["google/gemini-2.5-flash", "openai/gpt-4o-mini"],
+        "key_url": "https://openrouter.ai/keys",
+        "key_hint": "sk-or-...",
+    },
+    "custom": {
+        "label": "Khác (tương thích OpenAI)",
+        "protocol": "openai",
+        "base_url": "",
+        "models": [],
+        "key_url": "",
+        "key_hint": "",
+    },
+    "none": {
+        "label": "Không dùng AI (tự nhập thông tin)",
+        "protocol": "none",
+        "base_url": "",
+        "models": [],
+        "key_url": "",
+        "key_hint": "",
+    },
+}
+
+MUSE_PROVIDERS = {
+    "apimart": {
+        "label": "Muse Video (APIMart)",
+        "base_url": "https://api.apimart.ai",
+        "models": ["muse-video-ext"],
+        "key_url": "https://apimart.ai/model/muse-video",
+        "key_hint": "Bearer key của APIMart",
+    },
+    "mock": {
+        "label": "Mock (clip giả, không tốn tiền)",
+        "base_url": "",
+        "models": [],
+        "key_url": "",
+        "key_hint": "",
+    },
+}
+
+# model khong dung de nhin anh -> an khoi danh sach
+_SKIP = ("embedding", "embed", "tts", "whisper", "dall-e", "audio", "realtime", "moderation",
+         "transcribe", "search", "gpt-image", "imagen", "veo", "aqa", "babbage", "davinci", "sora")
+
+
+def protocol(provider):
+    return VISION_PROVIDERS.get(provider or "openai", VISION_PROVIDERS["custom"])["protocol"]
+
+
+def base_url(provider, given=""):
+    return (given or "").strip() or VISION_PROVIDERS.get(provider or "", {}).get("base_url", "")
+
+
+def public_presets():
+    return {"vision": VISION_PROVIDERS, "muse": MUSE_PROVIDERS}
+
+
+def _http_err(r):
+    if r.status_code in (401, 403):
+        return "API key không hợp lệ hoặc không có quyền (HTTP %d)." % r.status_code
+    try:
+        j = r.json()
+        msg = (j.get("error") or {}).get("message") if isinstance(j.get("error"), dict) else j.get("error")
+        msg = msg or j.get("message")
+    except ValueError:
+        msg = None
+    return "HTTP %d: %s" % (r.status_code, (msg or r.text or "")[:200])
+
+
+def list_vision_models(cfg, transport=None):
+    """Kiem tra key bang cach doc danh sach model. Tra ve {ok, models, message}."""
+    prov = cfg.get("provider") or "openai"
+    proto = protocol(prov)
+    if proto == "none":
+        return {"ok": True, "models": [], "message": "Không dùng AI — bạn tự nhập thông tin sản phẩm."}
+    if not cfg.get("api_key"):
+        return {"ok": False, "models": [], "message": "Chưa dán API key."}
+    base = base_url(prov, cfg.get("base_url")).rstrip("/")
+    if not base:
+        return {"ok": False, "models": [], "message": "Chưa có Base URL."}
+    try:
+        with httpx.Client(timeout=25, transport=transport) as c:
+            if proto == "anthropic":
+                root = base[:-3] if base.endswith("/v1") else base
+                r = c.get(root + "/v1/models", params={"limit": 100},
+                          headers={"x-api-key": cfg["api_key"], "anthropic-version": "2023-06-01"})
+            else:
+                r = c.get(base + "/models", headers={"Authorization": "Bearer %s" % cfg["api_key"]})
+    except httpx.HTTPError as e:
+        return {"ok": False, "models": [], "message": "Không kết nối được %s: %s" % (base, e)}
+    if r.status_code >= 400:
+        return {"ok": False, "models": [], "message": _http_err(r)}
+    try:
+        data = r.json().get("data") or r.json().get("models") or []
+    except ValueError:
+        return {"ok": False, "models": [], "message": "Phản hồi không phải JSON"}
+    models = []
+    for m in data:
+        mid = str(m.get("id") or m.get("name") or "")
+        if mid.startswith("models/"):
+            mid = mid[7:]
+        if not mid or any(k in mid.lower() for k in _SKIP):
+            continue
+        mods = ((m.get("architecture") or {}).get("input_modalities"))  # OpenRouter
+        if isinstance(mods, list) and "image" not in mods:
+            continue
+        models.append(mid)
+    models = sorted(set(models))
+    note = "Key hợp lệ — %d model." % len(models) if models else "Key hợp lệ."
+    return {"ok": True, "models": models, "message": note}
+
+
+def test_muse(cfg, transport=None):
+    """APIMart khong co endpoint 'ping' cong khai -> hoi 1 task khong ton tai:
+    401/403 = key sai; cac ma khac (404/400...) = key duoc chap nhan. Khong tao task, khong ton tien."""
+    if (cfg.get("provider") or "") == "mock":
+        return {"ok": True, "message": "Chế độ Mock — không cần key."}
+    if not cfg.get("api_key"):
+        return {"ok": False, "message": "Chưa dán API key."}
+    base = (cfg.get("base_url") or MUSE_PROVIDERS["apimart"]["base_url"]).rstrip("/")
+    try:
+        with httpx.Client(timeout=25, transport=transport) as c:
+            r = c.get(base + "/v1/tasks/connection-check",
+                      headers={"Authorization": "Bearer %s" % cfg["api_key"]})
+    except httpx.HTTPError as e:
+        return {"ok": False, "message": "Không kết nối được %s: %s" % (base, e)}
+    if r.status_code in (401, 403):
+        return {"ok": False, "message": _http_err(r)}
+    if r.status_code >= 500:
+        return {"ok": False, "message": "Máy chủ Muse đang lỗi (HTTP %d), thử lại sau." % r.status_code}
+    return {"ok": True, "message": "Key được Muse chấp nhận."}

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, jobs, vision
+from . import config, jobs, providers, vision
 from . import pov_prompt as pp
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -80,6 +80,22 @@ def put_settings(body: dict):
     return config.public(config.save(body))
 
 
+@app.get("/api/providers")
+def get_providers():
+    return providers.public_presets()
+
+
+@app.post("/api/providers/vision/check")
+def check_vision(body: dict):
+    """Kiem tra key AI + tai danh sach model (khong luu)."""
+    return providers.list_vision_models(config.resolve_secret("vision", body))
+
+
+@app.post("/api/providers/muse/check")
+def check_muse(body: dict):
+    return providers.test_muse(config.resolve_secret("muse", body))
+
+
 @app.get("/api/categories")
 def categories():
     return [{"key": k, "label": vision.CATEGORY_HELP.get(k, k)} for k in pp.CATEGORIES]
@@ -139,6 +155,11 @@ def edit_job(job_id: str, body: EditBody):
 def start_job(job_id: str):
     _guard(jobs.start, job_id)
     return jobs.load(job_id)
+
+
+@app.post("/api/jobs/{job_id}/remerge")
+def remerge_job(job_id: str):
+    return _guard(jobs.remerge, job_id)
 
 
 @app.post("/api/jobs/{job_id}/reset/{index}")

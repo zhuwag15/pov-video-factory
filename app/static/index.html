@@ -19,6 +19,7 @@
   <main>
     <!-- ================= TAO VIDEO ================= -->
     <section id="view-create" class="view">
+      <div id="setup-banner" class="banner" hidden></div>
       <div id="upload-card" class="card">
         <h2>1. Tải ảnh sản phẩm</h2>
         <label id="drop" class="drop">
@@ -93,6 +94,7 @@
             </div>
             <div class="row actions">
               <button id="btn-start" class="primary">Bắt đầu tạo video</button>
+              <button id="btn-remerge" hidden title="Ghép lại theo chế độ ghép trong Cài đặt — không gọi Muse">Ghép lại</button>
               <button id="btn-delete" class="ghost danger">Xóa job</button>
             </div>
             <p class="muted small-note">Clip 1 dùng ảnh sản phẩm. Từ clip 2, Muse nhận thêm khung hình cuối của clip trước để quay nối tiếp. Lỗi giữa chừng thì bấm lại nút này để chạy tiếp, các clip đã xong sẽ không bị tạo lại.</p>
@@ -119,63 +121,87 @@
 
     <!-- ================= CAI DAT ================= -->
     <section id="view-settings" class="view" hidden>
-      <form id="settings-form" class="grid2">
-        <div class="card">
-          <h2>Muse Video</h2>
-          <label class="field">Chế độ
-            <select name="muse.provider">
-              <option value="apimart">Muse thật (APIMart)</option>
-              <option value="mock">Mock: clip giả bằng ffmpeg, không tốn tiền</option>
-            </select>
-          </label>
-          <label class="field">Base URL<input name="muse.base_url"></label>
-          <label class="field">API key <span class="muted" data-keyhint="muse"></span>
-            <input name="muse.api_key" type="password" autocomplete="off" placeholder="Để trống = giữ key cũ">
-          </label>
-          <label class="field">Model<input name="muse.model"></label>
-          <div class="row">
-            <label class="field small">Số clip<input name="muse.clips" type="number" min="1" max="8"></label>
-            <label class="field small">Giây / clip<input name="muse.clip_seconds" type="number" min="2" max="10"></label>
-            <label class="field small">Tỉ lệ
-              <select name="muse.aspect_ratio">
-                <option>9:16</option><option>1:1</option><option>16:9</option><option>3:4</option><option>4:3</option>
-              </select>
-            </label>
+      <form id="settings-form" autocomplete="off">
+        <div class="grid2">
+          <div class="card">
+            <h2>① Tạo video — Muse</h2>
+            <div class="pills" data-group="muse.provider"></div>
+            <input type="hidden" name="muse.provider">
+            <div class="keybox" data-sec="muse">
+              <label class="field">API key
+                <div class="keyrow">
+                  <input name="muse.api_key" type="password" placeholder="Dán key vào đây">
+                  <button type="button" class="primary" data-check="muse">Kiểm tra &amp; lưu</button>
+                </div>
+              </label>
+              <div class="keymeta"><span data-keystate="muse"></span><a data-keyurl="muse" target="_blank" rel="noopener">Lấy key ở đâu?</a></div>
+              <div class="checkmsg" data-msg="muse"></div>
+            </div>
+            <div class="row">
+              <label class="field small">Số clip<input name="muse.clips" type="number" min="1" max="8"></label>
+              <label class="field small">Giây / clip<input name="muse.clip_seconds" type="number" min="2" max="10"></label>
+              <span id="s-total" class="muted"></span>
+            </div>
+            <details>
+              <summary>Nâng cao</summary>
+              <label class="field">Base URL<input name="muse.base_url"></label>
+              <label class="field">Model<input name="muse.model" list="muse-models"></label>
+              <datalist id="muse-models"></datalist>
+              <div class="row">
+                <label class="field small">Tỉ lệ
+                  <select name="muse.aspect_ratio"><option>9:16</option><option>1:1</option><option>16:9</option><option>3:4</option><option>4:3</option></select>
+                </label>
+                <label class="field small">Hỏi trạng thái mỗi (s)<input name="muse.poll_interval_sec" type="number" min="2"></label>
+                <label class="field small">Chờ tối đa (s)<input name="muse.poll_timeout_sec" type="number" min="60"></label>
+              </div>
+            </details>
           </div>
-          <div class="row">
-            <label class="field small">Hỏi trạng thái mỗi (giây)<input name="muse.poll_interval_sec" type="number" min="2"></label>
-            <label class="field small">Chờ tối đa (giây)<input name="muse.poll_timeout_sec" type="number" min="60"></label>
-          </div>
-        </div>
 
-        <div class="card">
-          <h2>AI nhận diện ảnh</h2>
-          <label class="field">Nhà cung cấp
-            <select name="vision.provider">
-              <option value="openai">Tương thích OpenAI (OpenAI, Gemini, OpenRouter…)</option>
-              <option value="anthropic">Anthropic Claude</option>
-              <option value="none">Không dùng AI (tự nhập)</option>
-            </select>
-          </label>
-          <label class="field">Base URL<input name="vision.base_url"></label>
-          <label class="field">API key <span class="muted" data-keyhint="vision"></span>
-            <input name="vision.api_key" type="password" autocomplete="off" placeholder="Để trống = giữ key cũ">
-          </label>
-          <label class="field">Model<input name="vision.model"></label>
-          <div class="presets">
-            <span class="muted">Mẫu nhanh:</span>
-            <button type="button" data-preset="openai">OpenAI</button>
-            <button type="button" data-preset="gemini">Gemini</button>
-            <button type="button" data-preset="openrouter">OpenRouter</button>
-            <button type="button" data-preset="anthropic">Claude</button>
+          <div class="card">
+            <h2>② Nhận diện ảnh — chọn AI</h2>
+            <div class="pills" data-group="vision.provider"></div>
+            <input type="hidden" name="vision.provider">
+            <div class="keybox" data-sec="vision">
+              <label class="field">API key
+                <div class="keyrow">
+                  <input name="vision.api_key" type="password" placeholder="Dán key vào đây">
+                  <button type="button" class="primary" data-check="vision">Kiểm tra &amp; lưu</button>
+                </div>
+              </label>
+              <div class="keymeta"><span data-keystate="vision"></span><a data-keyurl="vision" target="_blank" rel="noopener">Lấy key ở đâu?</a></div>
+              <div class="checkmsg" data-msg="vision"></div>
+              <label class="field">Model
+                <select name="vision.model" id="vision-model"></select>
+              </label>
+            </div>
+            <details>
+              <summary>Nâng cao</summary>
+              <label class="field">Base URL <span class="muted">(để trống = mặc định của nhà cung cấp)</span><input name="vision.base_url"></label>
+              <label class="field">Tên model tự gõ <span class="muted">(nếu không có trong danh sách)</span><input id="vision-model-custom" placeholder="vd: gpt-4o"></label>
+            </details>
           </div>
-          <h2 class="mt">Mặc định prompt</h2>
-          <label class="field">Trang phục mặc định<input name="prompt.default_outfit"></label>
-          <label class="field">Móng tay mặc định<input name="prompt.default_nails"></label>
-          <label class="field">Tỉ lệ video có động vật (0–1)<input name="prompt.animal_ratio" type="number" step="0.1" min="0" max="1"></label>
+
+          <div class="card">
+            <h2>③ Ghép video</h2>
+            <div class="pills" data-group="merge.mode"></div>
+            <input type="hidden" name="merge.mode">
+            <p class="muted small-note" id="merge-desc"></p>
+            <div class="row" id="smooth-opts">
+              <label class="field small">Crossfade (giây)<input name="merge.xfade_sec" type="number" step="0.05" min="0" max="1.5"></label>
+              <label class="field small">Bỏ frame trùng đầu clip<input name="merge.trim_frames" type="number" min="0" max="15"></label>
+              <label class="check"><input name="merge.loudnorm" type="checkbox"> Chuẩn âm lượng −14 LUFS</label>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Mặc định prompt</h2>
+            <label class="field">Trang phục mặc định<input name="prompt.default_outfit" placeholder="dùng khi AI không gợi ý"></label>
+            <label class="field">Móng tay mặc định<input name="prompt.default_nails"></label>
+            <label class="field">Tỉ lệ video có động vật (0–1)<input name="prompt.animal_ratio" type="number" step="0.1" min="0" max="1"></label>
+          </div>
         </div>
-        <div class="row span2">
-          <button class="primary" type="submit">Lưu cài đặt</button>
+        <div class="row savebar">
+          <button class="primary" type="submit">Lưu tất cả</button>
           <span id="settings-msg" class="muted"></span>
         </div>
       </form>

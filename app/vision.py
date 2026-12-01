@@ -136,12 +136,17 @@ def _anthropic(cfg, jpeg_bytes, hint, transport=None):
 
 
 def analyze(cfg, data_uri, jpeg_bytes, hint="", transport=None):
-    provider = (cfg.get("provider") or "openai").lower()
-    if provider == "none":
+    from . import providers
+    prov = (cfg.get("provider") or "openai").lower()
+    proto = providers.protocol(prov)
+    if proto == "none":
         return normalize({"name": hint or "Sản phẩm", "category": "khac", "confidence": None})
     if not cfg.get("api_key"):
         raise VisionError("Chưa nhập API key cho AI nhận diện (vào Cài đặt), hoặc chọn 'Không dùng AI'.")
-    if provider == "anthropic":
+    cfg = dict(cfg, base_url=providers.base_url(prov, cfg.get("base_url")))
+    if not cfg["base_url"]:
+        raise VisionError("Chưa có Base URL cho AI nhận diện (vào Cài đặt).")
+    if proto == "anthropic":
         text = _anthropic(cfg, jpeg_bytes, hint, transport)
     else:
         text = _openai(cfg, data_uri, hint, transport)

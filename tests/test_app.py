@@ -71,7 +71,9 @@ def test_end_to_end_mock_4_clip(client):
     j = _wait(client, j["id"])
     assert j["status"] == "done", j["error"]
     assert all(c["status"] == "done" for c in j["clips"])
-    assert 7.5 <= j["final_duration"] <= 8.6
+    # mac dinh che do Muot: 4x2s - 3 lan cat 3 frame (0.1s) - 3 crossfade 0.3s = 6.8s
+    assert abs(j["final_duration"] - 6.8) < 0.15, j["final_duration"]
+    assert j["merge"]["mode"] == "smooth"
 
     d = jobs.job_dir(j["id"])
     info = media.probe(d / "final.mp4")
@@ -207,3 +209,125 @@ def test_vision_anthropic_va_category_la():
     cfg = {"provider": "anthropic", "base_url": "https://api.anthropic.com", "api_key": "k", "model": "m"}
     r = vision.analyze(cfg, "", b"AA", transport=httpx.MockTransport(handler))
     assert r["category"] == "khac" and r["confidence"] == 0.8
+
+
+def test_seam_plan_tinh_offset_tu_thoi_luong_that():
+    lens, offs, total, x = media.seam_plan([9.8, 10.0, 10.04], 0.3, 0.1)
+    assert lens == [9.8, 9.9, 9.94]
+    assert offs == [9.5, 19.1]
+    assert abs(total - (9.8 + 9.9 + 9.94 - 0.6)) < 1e-6 and x == 0.3
+    # clip qua ngan -> xfade tu thu nho, khong vuot nua clip
+    _, _, _, x2 = media.seam_plan([0.4, 0.4], 0.3, 0)
+    assert x2 < 0.2
+
+
+def test_ghep_lai_doi_che_do_khong_goi_muse(client):
+    client.put("/api/settings", json={"muse": {"provider": "mock", "clips": 3, "clip_seconds": 2},
+                                      "vision": {"provider": "none"}})
+    j = client.post("/api/jobs", files={"image": ("a.png", _png(), "image/png")}).json()
+    client.post("/api/jobs/%s/start" % j["id"])
+    j = _wait(client, j["id"])
+    ids = [c["task_id"] for c in j["clips"]]
+    smooth_len = j["final_duration"]
+
+    client.put("/api/settings", json={"merge": {"mode": "fast"}})
+    r = client.post("/api/jobs/%s/remerge" % j["id"])
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["merge"]["mode"] == "fast" and j["status"] == "done"
+    assert abs(j["final_duration"] - 6.0) < 0.15 and j["final_duration"] > smooth_len
+    assert [c["task_id"] for c in j["clips"]] == ids
+
+    info = media.probe(jobs.job_dir(j["id"]) / "final.mp4")
+    assert (info["width"], info["height"]) == (720, 1280) and info["has_audio"]
+
+
+def test_ghep_muot_input_lech(tmp_path):
+    """Doan khac do phan giai/fps/audio (mono 48k, khong tieng) van ghep duoc, dung profile."""
+    import subprocess
+    a, b = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    subprocess.run([media.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=25:duration=2",
+                    "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=2", "-ac", "1",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(a)], check=True)
+    subprocess.run([media.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x480:rate=24:duration=2",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(b)], check=True)
+    out = tmp_path / "o.mp4"
+    r = media.concat_smooth([a, b], out, xfade=0.3, trim_frames=3)
+    info = media.probe(out)
+    assert (info["width"], info["height"]) == (720, 1280) and info["has_audio"]
+    assert abs(info["duration"] - r["duration"]) < 0.1 and abs(r["duration"] - 3.6) < 0.05
+
+
+# ---------------------------------------------------------------- chon AI + kiem tra key
+from app import providers
+
+
+def test_tai_model_openai_loc_model_khong_nhin_anh():
+    def h(req):
+        assert req.url.path == "/v1/models" and req.headers["authorization"] == "Bearer k"
+        return httpx.Response(200, json={"data": [{"id": x} for x in
+            ["gpt-4o-mini", "gpt-4o", "text-embedding-3-small", "whisper-1", "tts-1", "dall-e-3"]]})
+    r = providers.list_vision_models({"provider": "openai", "api_key": "k"}, transport=httpx.MockTransport(h))
+    assert r["ok"] and r["models"] == ["gpt-4o", "gpt-4o-mini"]
+
+
+def test_tai_model_gemini_bo_tien_to_va_openrouter_loc_anh():
+    def g(req):
+        assert req.url.host == "generativelanguage.googleapis.com"
+        return httpx.Response(200, json={"data": [{"id": "models/gemini-2.5-flash"}, {"id": "models/text-embedding-004"}]})
+    r = providers.list_vision_models({"provider": "gemini", "api_key": "k"}, transport=httpx.MockTransport(g))
+    assert r["models"] == ["gemini-2.5-flash"]
+
+    def o(req):
+        return httpx.Response(200, json={"data": [
+            {"id": "google/gemini-2.5-flash", "architecture": {"input_modalities": ["text", "image"]}},
+            {"id": "deepseek/deepseek-chat", "architecture": {"input_modalities": ["text"]}}]})
+    r = providers.list_vision_models({"provider": "openrouter", "api_key": "k"}, transport=httpx.MockTransport(o))
+    assert r["models"] == ["google/gemini-2.5-flash"]
+
+
+def test_tai_model_anthropic_va_key_sai():
+    def a(req):
+        assert req.url.path == "/v1/models" and req.headers["x-api-key"] == "k"
+        return httpx.Response(200, json={"data": [{"id": "claude-haiku-5-5"}]})
+    r = providers.list_vision_models({"provider": "anthropic", "api_key": "k"}, transport=httpx.MockTransport(a))
+    assert r["models"] == ["claude-haiku-5-5"]
+    bad = providers.list_vision_models({"provider": "openai", "api_key": "x"},
+                                       transport=httpx.MockTransport(lambda q: httpx.Response(401, json={})))
+    assert not bad["ok"] and "không hợp lệ" in bad["message"]
+
+
+def test_kiem_tra_key_muse():
+    ok = providers.test_muse({"provider": "apimart", "api_key": "k"},
+                             transport=httpx.MockTransport(lambda q: httpx.Response(404, json={})))
+    bad = providers.test_muse({"provider": "apimart", "api_key": "k"},
+                              transport=httpx.MockTransport(lambda q: httpx.Response(401, json={})))
+    assert ok["ok"] and not bad["ok"]
+    assert providers.test_muse({"provider": "mock"})["ok"]
+
+
+def test_vision_dung_base_url_mac_dinh_theo_nha_cung_cap():
+    def h(req):
+        assert str(req.url).startswith("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"name":"A","category":"giay"}'}}]})
+    r = vision.analyze({"provider": "gemini", "base_url": "", "api_key": "k", "model": "gemini-2.5-flash"},
+                       "data:image/jpeg;base64,AA", b"AA", transport=httpx.MockTransport(h))
+    assert r["category"] == "giay"
+
+
+def test_doi_nha_cung_cap_bo_key_cu(client):
+    client.put("/api/settings", json={"vision": {"provider": "openai", "api_key": "sk-openai-123456"}})
+    assert config.load()["vision"]["api_key"] == "sk-openai-123456"
+    # nut Kiem tra voi provider khac, khong dan key -> khong dung key OpenAI
+    assert config.resolve_secret("vision", {"provider": "gemini"})["api_key"] == ""
+    assert config.resolve_secret("vision", {"provider": "openai", "api_key": "****3456"})["api_key"] == "sk-openai-123456"
+    client.put("/api/settings", json={"vision": {"provider": "gemini", "api_key": ""}})
+    assert config.load()["vision"]["api_key"] == ""
+    client.put("/api/settings", json={"vision": {"provider": "gemini", "api_key": "AIza-gem-999999"}})
+    assert config.load()["vision"]["api_key"] == "AIza-gem-999999"
+    # Muse: doi apimart <-> mock giu key
+    client.put("/api/settings", json={"muse": {"provider": "apimart", "api_key": "muse-key-000111"}})
+    client.put("/api/settings", json={"muse": {"provider": "mock"}})
+    client.put("/api/settings", json={"muse": {"provider": "apimart"}})
+    assert config.load()["muse"]["api_key"] == "muse-key-000111"
+    assert client.get("/api/providers").json()["vision"]["gemini"]["key_url"].startswith("https://")

@@ -25,13 +25,20 @@ DEFAULTS = {
         "poll_timeout_sec": 900,
     },
     "vision": {
-        # "openai": moi API tuong thich OpenAI Chat Completions (OpenAI, Gemini, OpenRouter...)
-        # "anthropic": Claude Messages API
-        # "none": khong goi AI, nguoi dung tu nhap thong tin san pham
+        # openai | gemini | anthropic | openrouter | custom (tuong thich OpenAI) | none
+        # (xem app/providers.py — base_url de trong thi lay mac dinh cua nha cung cap)
         "provider": "openai",
         "base_url": "https://api.openai.com/v1",
         "api_key": "",
         "model": "gpt-4o-mini",
+    },
+    "merge": {
+        # "smooth": cat frame trung + xfade/acrossfade + loudnorm, encode 1 lan
+        # "fast": chuan hoa tung doan cung profile + concat demuxer -c copy (cat thang)
+        "mode": "smooth",
+        "xfade_sec": 0.3,
+        "trim_frames": 3,
+        "loudnorm": True,
     },
     "prompt": {
         "default_outfit": "",
@@ -80,11 +87,21 @@ def save(new):
         val = ((new or {}).get(sec) or {}).get(field)
         if val is None or val == "" or "****" in str(val):
             merged[sec][field] = cur[sec][field]
+    # doi nha cung cap AI ma khong dan key moi -> bo key cu (khong gui key OpenAI sang Gemini)
+    nv = (new or {}).get("vision") or {}
+    if nv.get("provider") and nv["provider"] != cur["vision"]["provider"] and not (
+            nv.get("api_key") and "****" not in str(nv["api_key"])):
+        merged["vision"]["api_key"] = ""
     m = merged["muse"]
     m["clip_seconds"] = max(2, min(10, int(m.get("clip_seconds") or 10)))
     m["clips"] = max(1, min(8, int(m.get("clips") or 4)))
     m["poll_interval_sec"] = max(2, int(m.get("poll_interval_sec") or 6))
     m["poll_timeout_sec"] = max(60, int(m.get("poll_timeout_sec") or 900))
+    g = merged["merge"]
+    g["mode"] = g.get("mode") if g.get("mode") in ("smooth", "fast") else "smooth"
+    g["xfade_sec"] = round(max(0.0, min(1.5, float(g.get("xfade_sec") or 0))), 2)
+    g["trim_frames"] = max(0, min(15, int(g.get("trim_frames") or 0)))
+    g["loudnorm"] = g.get("loudnorm") not in (False, "false", "0", 0, "")
     merged["prompt"]["animal_ratio"] = max(0.0, min(1.0, float(merged["prompt"].get("animal_ratio", 0.5))))
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with _lock:
@@ -96,6 +113,18 @@ def save(new):
         except OSError:
             pass
     return merged
+
+
+def resolve_secret(section, body):
+    """Body tu nut 'Kiem tra': key rong/mask -> dung key da luu (chi khi cung nha cung cap)."""
+    cur = load()[section]
+    cfg = dict(cur)
+    cfg.update({k: v for k, v in (body or {}).items() if k in cur})
+    key = (body or {}).get("api_key")
+    same = (body or {}).get("provider", cur.get("provider")) == cur.get("provider")
+    if not key or "****" in str(key):
+        cfg["api_key"] = cur["api_key"] if same else ""
+    return cfg
 
 
 def mask(key):

@@ -330,19 +330,58 @@ def run(job_id):
             setc(i, status="done", video=video.name, last_frame=frame.name, error=None,
                  duration=round(info["duration"], 2))
 
-        setj(step="Đang ghép %d clip" % n)
-        job = load(job_id)
-        clips = [d / c["video"] for c in job["clips"]]
-        final = d / "final.mp4"
-        if len(clips) == 1:
-            media.normalize_clip(clips[0], final)
-        else:
-            media.concat_clips(clips, final, d / "tmp")
-        info = media.probe(final)
-        setj(status="done", step="Xong", final=final.name, final_duration=round(info["duration"], 2))
+        merge_clips(job_id, s)
+
     except Exception as e:
         setj(status="error", error=str(e), step="Lỗi")
         raise
+
+
+def merge_clips(job_id, s=None):
+    """Ghep cac clip da co. Goi lai duoc rieng (doi che do ghep) ma khong goi Muse."""
+    s = s or config.load()
+    g = s["merge"]
+    d = job_dir(job_id)
+    job = load(job_id)
+    clips = [d / c["video"] for c in job["clips"]]
+    n = len(clips)
+    tmp = d / "final.tmp.mp4"
+    if g["mode"] == "fast":
+        update(job_id, lambda j: j.update(step="Đang ghép nhanh %d clip (cắt thẳng)" % n))
+        if n == 1:
+            media.normalize_clip(clips[0], tmp)
+        else:
+            media.concat_clips(clips, tmp, d / "tmp")
+        info = {"xfade": 0}
+    else:
+        update(job_id, lambda j: j.update(step="Đang ghép mượt %d clip (crossfade %.2fs, chuẩn âm lượng)" % (n, g["xfade_sec"])))
+        info = media.concat_smooth(clips, tmp, xfade=g["xfade_sec"], trim_frames=g["trim_frames"],
+                                   loudnorm=g["loudnorm"])
+    final = d / "final.mp4"
+    os.replace(tmp, final)
+    dur = media.probe(final)["duration"]
+    merge_info = {"mode": g["mode"], "xfade_sec": info.get("xfade", 0),
+                  "trim_frames": g["trim_frames"] if g["mode"] == "smooth" else 0,
+                  "loudnorm": bool(g["loudnorm"]) if g["mode"] == "smooth" else False}
+    return update(job_id, lambda j: j.update(status="done", step="Xong", final=final.name,
+                                             final_duration=round(dur, 2), merge=merge_info))
+
+
+def remerge(job_id):
+    """Ghep lai (vd doi Nhanh <-> Muot) — khong ton tien Muse."""
+    def fn(j):
+        if j["status"] in ACTIVE:
+            raise RuntimeError("Job đang chạy.")
+        if not j["clips"] or any(c["status"] != "done" for c in j["clips"]):
+            raise RuntimeError("Chưa đủ clip để ghép.")
+        j["status"] = "running"
+        j["error"] = None
+    update(job_id, fn)
+    try:
+        return merge_clips(job_id)
+    except Exception as e:
+        update(job_id, lambda j: j.update(status="error", step="Lỗi", error="Ghép lỗi: %s" % e))
+        raise RuntimeError("Ghép lỗi: %s" % e)
 
 
 def recover_on_boot():

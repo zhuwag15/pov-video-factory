@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 :root {
   --bg: #f6f4f1;
   --card: #ffffff;
@@ -109,3 +110,27 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 20; max-width: 90vw;
 }
 #toast.err { background: var(--err); }
+
+.pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.pill { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 7px 14px; font-weight: 600; font-size: 13px; }
+.pill.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.keyrow { display: flex; gap: 8px; }
+.keyrow input { flex: 1; }
+.keyrow button { white-space: nowrap; }
+.keymeta { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; margin: -6px 0 8px; }
+.keymeta a { color: var(--accent); text-decoration: none; }
+.keymeta a[hidden] { display: none; }
+.checkmsg { font-size: 13px; padding: 0; margin-bottom: 10px; border-radius: 8px; }
+.checkmsg.ok { color: var(--ok); background: #e3f2e8; padding: 8px 10px; }
+.checkmsg.bad { color: var(--err); background: #fbecea; padding: 8px 10px; }
+.keybox[hidden] { display: none; }
+.state-ok { color: var(--ok); font-weight: 600; }
+.state-no { color: var(--warn); font-weight: 600; }
+details { margin-top: 6px; border-top: 1px dashed var(--line); padding-top: 10px; }
+summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.check input { width: auto; }
+#view-settings .grid2 { row-gap: 20px; }
+.savebar { margin-top: 20px; }
+.banner { background: #fff3dd; border: 1px solid #f0d9a8; color: #6b4a10; border-radius: var(--radius); padding: 12px 16px; margin-bottom: 20px; }
+.banner a { color: var(--accent); font-weight: 600; }

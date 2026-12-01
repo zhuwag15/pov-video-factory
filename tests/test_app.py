@@ -407,3 +407,78 @@ def test_401_hien_loi_goc_cua_nha_cung_cap():
     r = providers.list_vision_models({"provider": "openai", "api_key": "sk-proj-1234567890abcd"},
                                      transport=httpx.MockTransport(h))
     assert "Incorrect API key provided" in r["message"] and "22 ký tự" in r["message"] and "sk-proj…abcd" in r["message"]
+
+
+# ---------------------------------------------------------------- Responses API (relay chi nhan /responses)
+DISABLED = {"error": {"code": "chat_completions_disabled",
+                      "message": "本站已停用 /v1/chat/completions 接口，请改用 /v1/responses（Responses API）",
+                      "type": "invalid_request_error"}}
+JSON_OUT = '{"name":"Túi da mini","category":"tui-xach","details":"da nâu, khóa vàng","confidence":0.9}'
+
+
+def _sse(text):
+    half = len(text) // 2
+    evs = [{"type": "response.created", "response": {"id": "r1"}},
+           {"type": "response.output_text.delta", "delta": text[:half]},
+           {"type": "response.output_text.delta", "delta": text[half:]},
+           {"type": "response.completed", "response": {"output": [{"type": "message", "content": [
+               {"type": "output_text", "text": text}]}]}}]
+    return "".join("event: %s\ndata: %s\n\n" % (e["type"], json.dumps(e, ensure_ascii=False)) for e in evs)
+
+
+def test_tu_chuyen_sang_responses_khi_relay_tat_chat():
+    calls = []
+
+    def h(req):
+        calls.append(req.url.path)
+        if req.url.path.endswith("/chat/completions"):
+            return httpx.Response(400, json=DISABLED)
+        body = json.loads(req.content)
+        assert req.url.path == "/v1/responses" and body["stream"] is True
+        content = body["input"][0]["content"]
+        assert content[1] == {"type": "input_image", "image_url": "data:image/jpeg;base64,AA"}
+        return httpx.Response(200, text=_sse(JSON_OUT), headers={"content-type": "text/event-stream"})
+
+    meta = {}
+    cfg = {"provider": "custom", "base_url": "https://relay.example/v1", "api_key": "sk-823d", "model": "gpt-5"}
+    r = vision.analyze(cfg, "data:image/jpeg;base64,AA", b"AA", transport=httpx.MockTransport(h), meta=meta)
+    assert r["category"] == "tui-xach" and r["details"] == "da nâu, khóa vàng"
+    assert calls == ["/v1/chat/completions", "/v1/responses"] and meta == {"api_style": "responses"}
+
+    # da biet la responses -> goi thang, khong thu chat nua
+    calls.clear()
+    vision.analyze(dict(cfg, api_style="responses"), "data:image/jpeg;base64,AA", b"AA",
+                   transport=httpx.MockTransport(h))
+    assert calls == ["/v1/responses"]
+
+
+def test_responses_khong_stream_va_che_do_chat_bao_loi_ro():
+    def h(req):
+        if req.url.path.endswith("/chat/completions"):
+            return httpx.Response(400, json=DISABLED)
+        return httpx.Response(200, json={"output": [{"type": "message", "content": [
+            {"type": "output_text", "text": JSON_OUT}]}]})
+    cfg = {"provider": "custom", "base_url": "https://relay.example/v1", "api_key": "k", "model": "m"}
+    r = vision.analyze(dict(cfg, api_style="responses"), "data:image/jpeg;base64,AA", b"AA",
+                       transport=httpx.MockTransport(h))
+    assert r["name"] == "Túi da mini"
+    with pytest.raises(vision.VisionError, match="chỉ nhận /responses"):
+        vision.analyze(dict(cfg, api_style="chat"), "data:image/jpeg;base64,AA", b"AA",
+                       transport=httpx.MockTransport(h))
+
+
+def test_job_nho_kieu_responses(client, monkeypatch):
+    def fake(cfg, uri, raw, hint="", transport=None, meta=None):
+        if meta is not None:
+            meta["api_style"] = "responses"
+        return vision.normalize({"name": "A", "category": "giay"})
+    monkeypatch.setattr(vision, "analyze", fake)
+    client.put("/api/settings", json={"vision": {"provider": "custom", "base_url": "https://relay.example/v1",
+                                                 "api_key": "sk-x-123456789"}})
+    assert config.load()["vision"]["api_style"] == "auto"
+    j = client.post("/api/jobs", files={"image": ("a.png", _png(), "image/png")}).json()
+    assert j["product"]["category"] == "giay"
+    assert config.load()["vision"]["api_style"] == "responses"
+    # doi nha cung cap -> ve auto
+    client.put("/api/settings", json={"vision": {"provider": "gemini", "api_key": "AIza-123456789"}})
+    assert config.load()["vision"]["api_style"] == "auto"

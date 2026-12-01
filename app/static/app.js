@@ -592,7 +592,7 @@ async function loadSettings() {
     const [sec, key] = el.name.split(".");
     const v = saved[sec] ? saved[sec][key] : "";
     if (el.type === "checkbox") el.checked = !!v;
-    else if (key !== "api_key" && el.tagName !== "SELECT" || el.name === "muse.aspect_ratio") el.value = v ?? "";
+    else if (key !== "api_key" && el.tagName !== "SELECT" || ["muse.aspect_ratio", "vision.api_style"].includes(el.name)) el.value = v ?? "";
   });
   form.elements["muse.api_key"].value = "";
   form.elements["vision.api_key"].value = "";

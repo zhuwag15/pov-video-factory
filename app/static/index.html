@@ -196,6 +196,13 @@
               <summary>Nâng cao</summary>
               <label class="field">Base URL <span class="muted">(để trống = mặc định của nhà cung cấp)</span><input name="vision.base_url"></label>
               <label class="field">Tên model tự gõ <span class="muted">(nếu không có trong danh sách)</span><input id="vision-model-custom" placeholder="vd: gpt-4o"></label>
+              <label class="field">Kiểu API <span class="muted">(chỉ cho nhà cung cấp tương thích OpenAI)</span>
+                <select name="vision.api_style">
+                  <option value="auto">Tự động (thử Chat Completions, bị từ chối thì chuyển Responses)</option>
+                  <option value="chat">Chat Completions — /v1/chat/completions</option>
+                  <option value="responses">Responses — /v1/responses (relay Codex…)</option>
+                </select>
+              </label>
             </details>
           </div>
 

@@ -128,7 +128,11 @@ def analyze(job_id):
     d = job_dir(job_id)
     uri, raw = media.small_preview_uri(d / "product_original")
     job = load(job_id)
-    result = vision.analyze(s["vision"], uri, raw, hint=job.get("hint", ""))
+    meta = {}
+    result = vision.analyze(s["vision"], uri, raw, hint=job.get("hint", ""), meta=meta)
+    if meta.get("api_style") and s["vision"].get("api_style", "auto") == "auto":
+        # dich vu chi nhan Responses API -> ghi nho de lan sau goi thang, khoi thu chat truoc
+        config.save({"vision": {"api_style": meta["api_style"]}})
 
     def fn(j):
         j["analysis"] = result

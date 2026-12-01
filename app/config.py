@@ -36,6 +36,8 @@ DEFAULTS = {
         "base_url": "https://api.openai.com/v1",
         "api_key": "",
         "model": "gpt-4o-mini",
+        # kieu API cho nha cung cap tuong thich OpenAI: auto | chat (/chat/completions) | responses (/responses)
+        "api_style": "auto",
     },
     "merge": {
         # "smooth": cat frame trung + xfade/acrossfade + loudnorm, encode 1 lan
@@ -141,6 +143,10 @@ def save(new):
     m["price_per_sec"] = max(0.0, float(m.get("price_per_sec") or 0))
     m["poll_interval_sec"] = max(2, int(m.get("poll_interval_sec") or 6))
     m["poll_timeout_sec"] = max(60, int(m.get("poll_timeout_sec") or 900))
+    v = merged["vision"]
+    v["api_style"] = v.get("api_style") if v.get("api_style") in ("auto", "chat", "responses") else "auto"
+    if nv.get("provider") and nv["provider"] != cur["vision"]["provider"] and "api_style" not in nv:
+        v["api_style"] = "auto"   # doi nha cung cap -> phat hien lai
     g = merged["merge"]
     g["mode"] = g.get("mode") if g.get("mode") in ("smooth", "fast") else "smooth"
     g["xfade_sec"] = round(max(0.0, min(1.5, float(g.get("xfade_sec") or 0))), 2)

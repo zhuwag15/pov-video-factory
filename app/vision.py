@@ -83,7 +83,17 @@ def normalize(d):
     }
 
 
-def _openai(cfg, data_uri, hint, transport=None):
+class NeedResponsesAPI(VisionError):
+    """Dich vu tat /chat/completions, chi nhan /responses (vd cac trang relay Codex)."""
+
+
+def _wants_responses(r):
+    t = (r.text or "").lower()
+    return r.status_code in (400, 403, 404, 405, 410) and (
+        "chat_completions_disabled" in t or "/v1/responses" in t or "responses api" in t)
+
+
+def _chat_completions(cfg, data_uri, hint, transport=None):
     base = (cfg.get("base_url") or "https://api.openai.com/v1").rstrip("/")
     url = base + "/chat/completions" if not base.endswith("/chat/completions") else base
     body = {
@@ -100,6 +110,8 @@ def _openai(cfg, data_uri, hint, transport=None):
     with httpx.Client(timeout=90, transport=transport) as c:
         r = c.post(url, json=body, headers={"Authorization": "Bearer %s" % cfg["api_key"]})
     if r.status_code >= 400:
+        if _wants_responses(r):
+            raise NeedResponsesAPI(r.text[:300])
         raise VisionError("AI nhận diện lỗi HTTP %d: %s" % (r.status_code, r.text[:300]))
     j = r.json()
     try:
@@ -109,6 +121,95 @@ def _openai(cfg, data_uri, hint, transport=None):
     if isinstance(content, list):
         content = "".join(x.get("text", "") for x in content if isinstance(x, dict))
     return content
+
+
+def _responses_text(j):
+    """Lay text tu 1 object Response (khong stream)."""
+    if isinstance(j.get("output_text"), str) and j["output_text"]:
+        return j["output_text"]
+    out = []
+    for item in j.get("output") or []:
+        if item.get("type") == "message":
+            for c in item.get("content") or []:
+                if c.get("type") in ("output_text", "text") and c.get("text"):
+                    out.append(c["text"])
+    return "".join(out)
+
+
+def _parse_sse(text):
+    """Gom text tu stream SSE cua Responses API."""
+    deltas, final = [], None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if not data or data == "[DONE]":
+            continue
+        try:
+            ev = json.loads(data)
+        except ValueError:
+            continue
+        typ = ev.get("type", "")
+        if typ == "response.output_text.delta":
+            deltas.append(ev.get("delta") or "")
+        elif typ in ("response.completed", "response.done") and isinstance(ev.get("response"), dict):
+            final = _responses_text(ev["response"]) or final
+        elif typ in ("response.failed", "error"):
+            err = (ev.get("response") or {}).get("error") or ev.get("error") or ev
+            raise VisionError("AI nhận diện lỗi: %s" % str(err)[:300])
+    return final or "".join(deltas)
+
+
+def _responses(cfg, data_uri, hint, transport=None):
+    """OpenAI Responses API (/v1/responses). Dung stream vi nhieu relay chi nhan stream."""
+    base = (cfg.get("base_url") or "https://api.openai.com/v1").rstrip("/")
+    for suffix in ("/chat/completions", "/responses"):
+        if base.endswith(suffix):
+            base = base[: -len(suffix)]
+    body = {
+        "model": cfg.get("model") or "gpt-4o-mini",
+        "instructions": SYSTEM,
+        "input": [{"role": "user", "content": [
+            {"type": "input_text", "text": _user_text(hint)},
+            {"type": "input_image", "image_url": data_uri},
+        ]}],
+        "stream": True,
+        "store": False,
+    }
+    headers = {"Authorization": "Bearer %s" % cfg["api_key"], "Accept": "text/event-stream"}
+    with httpx.Client(timeout=120, transport=transport) as c:
+        r = c.post(base + "/responses", json=body, headers=headers)
+    if r.status_code >= 400:
+        raise VisionError("AI nhận diện (Responses API) lỗi HTTP %d: %s" % (r.status_code, r.text[:300]))
+    ctype = r.headers.get("content-type", "")
+    if "event-stream" in ctype or r.text.lstrip().startswith(("event:", "data:")):
+        text = _parse_sse(r.text)
+    else:
+        try:
+            text = _responses_text(r.json())
+        except ValueError:
+            raise VisionError("Phản hồi Responses API lạ: %s" % r.text[:300])
+    if not text:
+        raise VisionError("Responses API không trả nội dung: %s" % r.text[:300])
+    return text
+
+
+def _openai(cfg, data_uri, hint, transport=None, meta=None):
+    """api_style: auto (thu chat roi tu chuyen) | chat | responses."""
+    style = (cfg.get("api_style") or "auto").lower()
+    if style == "responses":
+        return _responses(cfg, data_uri, hint, transport)
+    try:
+        return _chat_completions(cfg, data_uri, hint, transport)
+    except NeedResponsesAPI:
+        if style == "chat":
+            raise VisionError("Dịch vụ này đã tắt /chat/completions, chỉ nhận /responses. "
+                              "Vào Cài đặt → Nhận diện ảnh → Nâng cao → Kiểu API: chọn Responses hoặc Tự động.")
+        text = _responses(cfg, data_uri, hint, transport)
+        if meta is not None:
+            meta["api_style"] = "responses"
+        return text
 
 
 def _anthropic(cfg, jpeg_bytes, hint, transport=None):
@@ -135,7 +236,8 @@ def _anthropic(cfg, jpeg_bytes, hint, transport=None):
     return "".join(b.get("text", "") for b in j.get("content", []) if b.get("type") == "text")
 
 
-def analyze(cfg, data_uri, jpeg_bytes, hint="", transport=None):
+def analyze(cfg, data_uri, jpeg_bytes, hint="", transport=None, meta=None):
+    """meta (dict, tuy chon): nhan {"api_style": "responses"} khi app tu phat hien dich vu chi nhan Responses."""
     from . import providers
     prov = (cfg.get("provider") or "openai").lower()
     proto = providers.protocol(prov)
@@ -150,5 +252,5 @@ def analyze(cfg, data_uri, jpeg_bytes, hint="", transport=None):
     if proto == "anthropic":
         text = _anthropic(cfg, jpeg_bytes, hint, transport)
     else:
-        text = _openai(cfg, data_uri, hint, transport)
+        text = _openai(cfg, data_uri, hint, transport, meta=meta)
     return normalize(parse_json(text))

@@ -50,9 +50,10 @@ class MuseClient(object):
         if not cfg.get("api_key"):
             raise MuseError("Chưa nhập Muse API key (vào Cài đặt).")
         self.base = cfg.get("base_url", "https://api.apimart.ai").rstrip("/")
+        from .config import clean_key
         self.http = httpx.Client(
             timeout=httpx.Timeout(120, connect=20),
-            headers={"Authorization": "Bearer %s" % cfg["api_key"]},
+            headers={"Authorization": "Bearer %s" % clean_key(cfg["api_key"])},
             transport=transport,
         )
 

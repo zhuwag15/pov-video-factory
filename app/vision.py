@@ -143,7 +143,8 @@ def analyze(cfg, data_uri, jpeg_bytes, hint="", transport=None):
         return normalize({"name": hint or "Sản phẩm", "category": "khac", "confidence": None})
     if not cfg.get("api_key"):
         raise VisionError("Chưa nhập API key cho AI nhận diện (vào Cài đặt), hoặc chọn 'Không dùng AI'.")
-    cfg = dict(cfg, base_url=providers.base_url(prov, cfg.get("base_url")))
+    from .config import clean_key
+    cfg = dict(cfg, base_url=providers.base_url(prov, cfg.get("base_url")), api_key=clean_key(cfg["api_key"]))
     if not cfg["base_url"]:
         raise VisionError("Chưa có Base URL cho AI nhận diện (vào Cài đặt).")
     if proto == "anthropic":

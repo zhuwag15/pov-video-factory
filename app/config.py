@@ -50,6 +50,14 @@ DEFAULTS = {
 }
 
 SECRET_FIELDS = (("muse", "api_key"), ("vision", "api_key"))
+
+
+def clean_key(k):
+    """Bo khoang trang / xuong dong / tien to 'Bearer ' / dau nhay khi dan key."""
+    k = "".join(str(k or "").split())
+    if k.lower().startswith("bearer"):
+        k = k[6:]
+    return k.strip("'\"")
 _lock = threading.Lock()
 
 
@@ -87,12 +95,14 @@ def save(new):
     merged = _merge(cur, new or {})
     for sec, field in SECRET_FIELDS:
         val = ((new or {}).get(sec) or {}).get(field)
-        if val is None or val == "" or "****" in str(val):
+        if val is None or clean_key(val) == "" or "****" in str(val):
             merged[sec][field] = cur[sec][field]
+        else:
+            merged[sec][field] = clean_key(val)
     # doi nha cung cap AI ma khong dan key moi -> bo key cu (khong gui key OpenAI sang Gemini)
     nv = (new or {}).get("vision") or {}
     if nv.get("provider") and nv["provider"] != cur["vision"]["provider"] and not (
-            nv.get("api_key") and "****" not in str(nv["api_key"])):
+            clean_key(nv.get("api_key")) and "****" not in str(nv["api_key"])):
         merged["vision"]["api_key"] = ""
     m = merged["muse"]
     m["clip_seconds"] = max(2, min(10, int(m.get("clip_seconds") or 10)))
@@ -131,8 +141,10 @@ def resolve_secret(section, body):
     cfg.update({k: v for k, v in (body or {}).items() if k in cur})
     key = (body or {}).get("api_key")
     same = (body or {}).get("provider", cur.get("provider")) == cur.get("provider")
-    if not key or "****" in str(key):
+    if not clean_key(key) or "****" in str(key):
         cfg["api_key"] = cur["api_key"] if same else ""
+    else:
+        cfg["api_key"] = clean_key(key)
     return cfg
 
 

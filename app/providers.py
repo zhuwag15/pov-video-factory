@@ -88,9 +88,17 @@ def public_presets():
     return {"vision": VISION_PROVIDERS, "muse": MUSE_PROVIDERS}
 
 
-def _http_err(r):
+def _http_err(r, provider=None):
     if r.status_code in (401, 403):
-        return "API key không hợp lệ hoặc không có quyền (HTTP %d)." % r.status_code
+        msg = "API key không hợp lệ hoặc không có quyền (HTTP %d)." % r.status_code
+        if provider == "anthropic":
+            msg += (" Key Claude API phải bắt đầu bằng sk-ant-api03-, tạo ở console Anthropic (trả tiền theo"
+                    " lượt dùng). Gói Claude Pro/Max trên claude.ai không dùng được làm API key.")
+        elif provider == "gemini":
+            msg += " Key Gemini bắt đầu bằng AIza..., tạo ở aistudio.google.com/apikey."
+        elif provider == "openai":
+            msg += " Key OpenAI bắt đầu bằng sk-..., cần nạp tiền ở platform.openai.com (gói ChatGPT Plus không dùng được)."
+        return msg
     try:
         j = r.json()
         msg = (j.get("error") or {}).get("message") if isinstance(j.get("error"), dict) else j.get("error")
@@ -111,6 +119,10 @@ def list_vision_models(cfg, transport=None):
     base = base_url(prov, cfg.get("base_url")).rstrip("/")
     if not base:
         return {"ok": False, "models": [], "message": "Chưa có Base URL."}
+    key = cfg["api_key"]
+    if prov == "anthropic" and key.startswith("sk-ant-oat"):
+        return {"ok": False, "models": [], "message": "Đây là token đăng nhập gói Claude (sk-ant-oat...), không phải API key. "
+                "Tạo API key (sk-ant-api03-...) ở console Anthropic."}
     try:
         with httpx.Client(timeout=25, transport=transport) as c:
             if proto == "anthropic":
@@ -122,7 +134,7 @@ def list_vision_models(cfg, transport=None):
     except httpx.HTTPError as e:
         return {"ok": False, "models": [], "message": "Không kết nối được %s: %s" % (base, e)}
     if r.status_code >= 400:
-        return {"ok": False, "models": [], "message": _http_err(r)}
+        return {"ok": False, "models": [], "message": _http_err(r, prov)}
     try:
         data = r.json().get("data") or r.json().get("models") or []
     except ValueError:

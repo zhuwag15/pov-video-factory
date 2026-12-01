@@ -382,3 +382,20 @@ def test_chuoi_dai_60s_mock(client):
     for c in j["clips"][1:]:
         prev = media.to_data_uri(d / ("frame_%02d.jpg" % (c["index"] - 1)))
         assert tasks[c["task_id"]]["images"][0] == prev   # dung frame cuoi clip truoc
+
+
+def test_key_dan_kem_khoang_trang_xuong_dong(client):
+    client.put("/api/settings", json={"vision": {"provider": "anthropic", "api_key": "  sk-ant-api03-abc123XYZ\n"}})
+    assert config.load()["vision"]["api_key"] == "sk-ant-api03-abc123XYZ"
+    client.put("/api/settings", json={"muse": {"api_key": "Bearer  muse-key-777888 "}})
+    assert config.load()["muse"]["api_key"] == "muse-key-777888"
+    assert config.resolve_secret("vision", {"provider": "anthropic", "api_key": "\tsk-ant-api03-new\r\n"})["api_key"] == "sk-ant-api03-new"
+
+    seen = {}
+    def h(req):
+        seen["k"] = req.headers["x-api-key"]
+        return httpx.Response(401, json={})
+    r = providers.list_vision_models({"provider": "anthropic", "api_key": "sk-ant-api03-x"}, transport=httpx.MockTransport(h))
+    assert not r["ok"] and "sk-ant-api03-" in r["message"]
+    r = providers.list_vision_models({"provider": "anthropic", "api_key": "sk-ant-oat01-x"})
+    assert not r["ok"] and "token đăng nhập" in r["message"]

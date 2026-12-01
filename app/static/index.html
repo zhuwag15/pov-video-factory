@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>POV Video Factory</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="dot"></span> POV Video Factory</div>
+    <nav>
+      <a href="#/" data-tab="create">Tạo video</a>
+      <a href="#/history" data-tab="history">Lịch sử</a>
+      <a href="#/settings" data-tab="settings">Cài đặt API</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ================= TAO VIDEO ================= -->
+    <section id="view-create" class="view">
+      <div id="upload-card" class="card">
+        <h2>1. Tải ảnh sản phẩm</h2>
+        <label id="drop" class="drop">
+          <input id="file" type="file" accept="image/*" hidden>
+          <div class="drop-inner">
+            <strong>Kéo thả ảnh vào đây</strong>
+            <span>hoặc bấm để chọn · JPG/PNG/WebP · tối đa 15 MB</span>
+          </div>
+          <img id="drop-preview" alt="" hidden>
+        </label>
+        <label class="field">Ghi chú cho AI <span class="muted">(không bắt buộc)</span>
+          <input id="hint" placeholder="VD: túi da bò thật, màu nâu bò; shop Leather Mini">
+        </label>
+        <div class="row">
+          <button id="btn-analyze" class="primary" disabled>Nhận diện &amp; tạo prompt</button>
+          <span id="upload-status" class="muted"></span>
+        </div>
+      </div>
+
+      <div id="job-area" hidden>
+        <div class="grid2">
+          <div class="card">
+            <div class="card-head">
+              <h2>2. Sản phẩm</h2>
+              <span id="conf" class="chip"></span>
+            </div>
+            <div class="product">
+              <img id="ref-img" alt="Ảnh sản phẩm 9:16">
+              <div class="product-form">
+                <label class="field">Tên sản phẩm<input id="p-name"></label>
+                <label class="field">Shop<input id="p-shop"></label>
+                <label class="field">Danh mục<select id="p-category"></select></label>
+                <label class="field">Đặc điểm nhận diện<textarea id="p-details" rows="2"></textarea></label>
+                <label class="field">Trang phục / phối cùng<input id="p-outfit"></label>
+                <label class="field">Móng tay<input id="p-nails"></label>
+                <label class="field">Động vật góc xa
+                  <select id="p-animal">
+                    <option value="">Ngẫu nhiên (50%)</option>
+                    <option value="khong">Không có</option>
+                    <option value="meo">Mèo</option>
+                    <option value="cho">Chó</option>
+                  </select>
+                </label>
+                <div class="row">
+                  <label class="field small">Số clip<input id="j-clips" type="number" min="1" max="8"></label>
+                  <label class="field small">Giây / clip<input id="j-secs" type="number" min="2" max="10"></label>
+                  <span id="total-len" class="muted"></span>
+                </div>
+                <div class="row">
+                  <button id="btn-regen">Tạo lại prompt</button>
+                  <button id="btn-seed" title="Đổi bối cảnh, nhạc, động vật">Đổi biến thể</button>
+                  <button id="btn-reanalyze" class="ghost">Nhận diện lại</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>4. Kết quả</h2>
+              <span id="job-status" class="chip"></span>
+            </div>
+            <p id="job-step" class="muted"></p>
+            <p id="job-error" class="error" hidden></p>
+            <div class="progress"><div id="bar"></div></div>
+            <div id="final-box" hidden>
+              <video id="final-video" controls playsinline></video>
+              <div class="row">
+                <a id="final-dl" class="button primary" download>Tải video</a>
+                <span id="final-len" class="muted"></span>
+              </div>
+            </div>
+            <div class="row actions">
+              <button id="btn-start" class="primary">Bắt đầu tạo video</button>
+              <button id="btn-delete" class="ghost danger">Xóa job</button>
+            </div>
+            <p class="muted small-note">Clip 1 dùng ảnh sản phẩm. Từ clip 2, Muse nhận thêm khung hình cuối của clip trước để quay nối tiếp. Lỗi giữa chừng thì bấm lại nút này để chạy tiếp, các clip đã xong sẽ không bị tạo lại.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>3. Prompt từng clip</h2>
+            <button id="btn-save-prompts">Lưu prompt đã sửa</button>
+          </div>
+          <div id="clips"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= LICH SU ================= -->
+    <section id="view-history" class="view" hidden>
+      <div class="card">
+        <h2>Lịch sử</h2>
+        <div id="history" class="history"></div>
+      </div>
+    </section>
+
+    <!-- ================= CAI DAT ================= -->
+    <section id="view-settings" class="view" hidden>
+      <form id="settings-form" class="grid2">
+        <div class="card">
+          <h2>Muse Video</h2>
+          <label class="field">Chế độ
+            <select name="muse.provider">
+              <option value="apimart">Muse thật (APIMart)</option>
+              <option value="mock">Mock: clip giả bằng ffmpeg, không tốn tiền</option>
+            </select>
+          </label>
+          <label class="field">Base URL<input name="muse.base_url"></label>
+          <label class="field">API key <span class="muted" data-keyhint="muse"></span>
+            <input name="muse.api_key" type="password" autocomplete="off" placeholder="Để trống = giữ key cũ">
+          </label>
+          <label class="field">Model<input name="muse.model"></label>
+          <div class="row">
+            <label class="field small">Số clip<input name="muse.clips" type="number" min="1" max="8"></label>
+            <label class="field small">Giây / clip<input name="muse.clip_seconds" type="number" min="2" max="10"></label>
+            <label class="field small">Tỉ lệ
+              <select name="muse.aspect_ratio">
+                <option>9:16</option><option>1:1</option><option>16:9</option><option>3:4</option><option>4:3</option>
+              </select>
+            </label>
+          </div>
+          <div class="row">
+            <label class="field small">Hỏi trạng thái mỗi (giây)<input name="muse.poll_interval_sec" type="number" min="2"></label>
+            <label class="field small">Chờ tối đa (giây)<input name="muse.poll_timeout_sec" type="number" min="60"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>AI nhận diện ảnh</h2>
+          <label class="field">Nhà cung cấp
+            <select name="vision.provider">
+              <option value="openai">Tương thích OpenAI (OpenAI, Gemini, OpenRouter…)</option>
+              <option value="anthropic">Anthropic Claude</option>
+              <option value="none">Không dùng AI (tự nhập)</option>
+            </select>
+          </label>
+          <label class="field">Base URL<input name="vision.base_url"></label>
+          <label class="field">API key <span class="muted" data-keyhint="vision"></span>
+            <input name="vision.api_key" type="password" autocomplete="off" placeholder="Để trống = giữ key cũ">
+          </label>
+          <label class="field">Model<input name="vision.model"></label>
+          <div class="presets">
+            <span class="muted">Mẫu nhanh:</span>
+            <button type="button" data-preset="openai">OpenAI</button>
+            <button type="button" data-preset="gemini">Gemini</button>
+            <button type="button" data-preset="openrouter">OpenRouter</button>
+            <button type="button" data-preset="anthropic">Claude</button>
+          </div>
+          <h2 class="mt">Mặc định prompt</h2>
+          <label class="field">Trang phục mặc định<input name="prompt.default_outfit"></label>
+          <label class="field">Móng tay mặc định<input name="prompt.default_nails"></label>
+          <label class="field">Tỉ lệ video có động vật (0–1)<input name="prompt.animal_ratio" type="number" step="0.1" min="0" max="1"></label>
+        </div>
+        <div class="row span2">
+          <button class="primary" type="submit">Lưu cài đặt</button>
+          <span id="settings-msg" class="muted"></span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <div id="toast" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>

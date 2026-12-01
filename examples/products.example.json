@@ -1,0 +1,104 @@
+{
+  "products": [
+    {
+      "name": "Giày sneaker nữ đế cao 5cm",
+      "shop": "Sneaker House",
+      "category": "giay",
+      "image_tag": "giay-01",
+      "outfit": "quần jogger be, áo thun trắng",
+      "nails": "sơn nude ngắn",
+      "duration_sec": 23,
+      "clips": 2
+    },
+    {
+      "name": "Đầm linen tay bồng",
+      "shop": "Linen Studio",
+      "category": "quan-ao",
+      "image_tag": "quan-ao-01",
+      "outfit": "sandal quai mảnh",
+      "nails": "sơn trắng sữa",
+      "duration_sec": 23,
+      "clips": 2
+    },
+    {
+      "name": "Túi xách da mini khóa kim loại",
+      "shop": "Leather Mini",
+      "category": "tui-xach",
+      "image_tag": "tui-xach-01",
+      "outfit": "sơ mi lụa trắng, quần âu đen",
+      "nails": "sơn đỏ rượu",
+      "duration_sec": 23,
+      "clips": 2
+    },
+    {
+      "name": "Dây chuyền bạc mặt đá",
+      "shop": "Bạc An Nhiên",
+      "category": "vong-co",
+      "image_tag": "vong-co-01",
+      "outfit": "áo cổ vuông trắng",
+      "nails": "sơn nude",
+      "duration_sec": 23,
+      "clips": 2
+    },
+    {
+      "name": "Lắc tay charm đá tự nhiên",
+      "shop": "Charm House",
+      "category": "vong-tay",
+      "image_tag": "vong-tay-01",
+      "outfit": "áo sơ mi tay dài",
+      "nails": "sơn hồng nhạt",
+      "duration_sec": 23,
+      "clips": 2
+    },
+    {
+      "name": "Đồng hồ nữ dây lưới",
+      "shop": "Time Nữ",
+      "category": "dong-ho",
+      "image_tag": "dong-ho-01",
+      "outfit": "sơ mi trắng tay dài",
+      "nails": "sơn trong suốt",
+      "duration_sec": 23,
+      "clips": 2
+    },
+    {
+      "name": "Kẹp tóc ngọc trai",
+      "shop": "Phụ Kiện Nữ",
+      "category": "phu-kien-nu",
+      "image_tag": "phu-kien-nu-01",
+      "outfit": "áo trễ vai trắng",
+      "nails": "sơn nude",
+      "duration_sec": 23,
+      "clips": 2
+    },
+    {
+      "name": "Son kem lì 3g",
+      "shop": "Beauty Lab",
+      "category": "my-pham",
+      "image_tag": "my-pham-01",
+      "outfit": "áo thun đen",
+      "nails": "sơn đỏ đất",
+      "duration_sec": 23,
+      "clips": 2
+    },
+    {
+      "name": "Sữa rửa mặt dịu nhẹ 150ml",
+      "shop": "Skin Lab",
+      "category": "cham-soc-da",
+      "image_tag": "cham-soc-da-01",
+      "outfit": "áo thun cotton trắng",
+      "nails": "sơn trong suốt",
+      "duration_sec": 23,
+      "clips": 2
+    },
+    {
+      "name": "Phấn mắt 9 ô tone hồng",
+      "shop": "Makeup Corner",
+      "category": "trang-diem",
+      "image_tag": "trang-diem-01",
+      "outfit": "áo len kem",
+      "nails": "sơn hồng đào",
+      "duration_sec": 23,
+      "clips": 2
+    }
+  ]
+}

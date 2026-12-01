@@ -1,0 +1,11 @@
+services:
+  pov-video-factory:
+    build: .
+    container_name: pov-video-factory
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data

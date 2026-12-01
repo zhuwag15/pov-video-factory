@@ -199,6 +199,32 @@ Bước này xác nhận Docker, ffmpeg, ổ đĩa và giao diện đều chạy
 
 Ổn rồi mới chạy video 1 phút trở lên.
 
+### 5.4 Đường B — `muse.exe` gateway trên máy Windows, app trong Docker (qua Tailscale)
+
+Trong container, `127.0.0.1` **là chính container**, không phải máy Windows. Đừng nhập loopback.
+
+1. Máy Windows: cài Tailscale, đăng nhập cùng tailnet với VM → `tailscale ip -4` → `100.x.y.z`.
+2. Máy Windows: chạy `muse.exe`, xem cổng + admin key (`muse info`), và kiểm tra nó nghe ở đâu:
+   `netstat -ano | findstr :8080`.
+   - `0.0.0.0:8080` → dùng `http://100.x.y.z:8080`.
+   - `127.0.0.1:8080` → `tailscale serve --bg http://127.0.0.1:8080` rồi dùng
+     `https://<tên-máy>.<tailnet>.ts.net` (bật HTTPS certs trong tailnet settings).
+3. Trong VM, test đường trước khi mở UI:
+
+   ```bash
+   docker compose exec pov-video-factory python -c "import urllib.request as u;u.urlopen('http://100.x.y.z:8080/api/admin/accounts',timeout=8)"
+   ```
+
+   `401` = thông đường (chỉ thiếu key). `timeout` = Tailscale/firewall chưa thông.
+4. Web app → **Cài đặt API → Muse Gateway** → Base URL = địa chỉ trên → dán admin key → **Kiểm tra & lưu**.
+   Kết quả đúng: `Gateway OK ở http://100.x.y.z:8080 · 1/1 account sẵn sàng`.
+5. Khung **Cookie muse.ai** hiện ra → dán `datr=...; sb=...; hatch_sess=...` → **Nạp cookie vào gateway**.
+6. Cố định: thêm `MUSE_GATEWAY_URL=http://100.x.y.z:8080` vào `.env` → `docker compose up -d`
+   (biến môi trường thắng giá trị trong UI, đừng đặt 2 nơi khác nhau).
+
+Máy Windows ngủ / đổi IP → job gãy giữa chừng: đặt DHCP reservation, tắt sleep,
+cho muse.exe tự chạy lại (Task Scheduler hoặc NSSM). Đừng port-forward cổng gateway ra Internet.
+
 ---
 
 ## Vận hành hằng ngày

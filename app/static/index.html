@@ -160,7 +160,8 @@
             <p id="s-total" class="plan-line"></p>
             <details>
               <summary>Nâng cao</summary>
-              <label class="field">Base URL<input name="muse.base_url"></label>
+              <label class="field">Base URL<input name="muse.base_url" placeholder="http://100.x.y.z:8080 (Tailscale) hoặc http://192.168.1.20:8080 (LAN)"></label>
+              <p id="gw-base-warn" class="muted" hidden></p>
               <label class="field">Model<input name="muse.model" list="muse-models"></label>
               <datalist id="muse-models"></datalist>
               <div class="row">

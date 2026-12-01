@@ -16,6 +16,8 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.delenv("MUSE_GATEWAY_URL", raising=False)
     monkeypatch.delenv("MUSE_API_KEY", raising=False)
     monkeypatch.delenv("MUSE_APP_KEY", raising=False)
+    # mac dinh coi nhu chay ngoai container; test nao can thi bat lai bang POV_IN_DOCKER=1
+    monkeypatch.setenv("POV_IN_DOCKER", "0")
     return tmp_path
 
 
@@ -213,4 +215,84 @@ def test_app_key_is_secret_in_public_settings(data_dir):
 def test_gateway_preset_exposed_to_ui():
     p = providers.public_presets()["muse"]
     assert "gateway" in p
-    assert p["gateway"]["base_url"].startswith("http://")
+    # de trong: app chay Docker khong duoc mac dinh 127.0.0.1 (do la chinh container)
+    assert p["gateway"]["base_url"] == ""
+    assert "Tailscale" in p["gateway"]["base_placeholder"]
+
+
+# ------------------------------------------------------------------ loopback trong container
+def test_in_docker_honours_env_override(monkeypatch):
+    monkeypatch.setenv("POV_IN_DOCKER", "1")
+    assert gateway.in_docker() is True
+    monkeypatch.setenv("POV_IN_DOCKER", "0")
+    assert gateway.in_docker() is False
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("http://127.0.0.1:8080", True),
+    ("http://localhost:8080", True),
+    ("http://0.0.0.0:8080", True),
+    ("https://[::1]:8080", True),
+    ("http://100.101.102.103:8080", False),
+    ("https://may-win.tailnet.ts.net", False),
+    ("http://192.168.1.20:8080", False),
+])
+def test_is_loopback(url, expected):
+    assert gateway.is_loopback(url) is expected
+
+
+def test_empty_base_in_docker_asks_for_tailscale(data_dir, monkeypatch):
+    monkeypatch.setenv("POV_IN_DOCKER", "1")
+    rec = Recorder()
+    r = providers.test_muse(_cfg(base_url=""), transport=httpx.MockTransport(rec.handler))
+    assert r["ok"] is False
+    assert "Tailscale" in r["message"]
+    assert r.get("fix") == "tailscale"
+    assert rec.calls == []  # chan truoc khi goi mang, khong timeout 15s
+
+
+def test_loopback_base_in_docker_warns_before_request(data_dir, monkeypatch):
+    monkeypatch.setenv("POV_IN_DOCKER", "1")
+    rec = Recorder()
+    r = providers.test_muse(_cfg(), transport=httpx.MockTransport(rec.handler))
+    assert r["ok"] is False
+    assert "chính container" in r["message"]
+    assert "Tailscale" in r["message"]
+    assert rec.calls == []
+
+
+def test_tailscale_base_is_used_and_reported(data_dir, monkeypatch):
+    monkeypatch.setenv("POV_IN_DOCKER", "1")
+    rec = Recorder()
+    seen = []
+
+    def h(request):
+        seen.append(str(request.url))
+        return rec.handler(request)
+
+    cfg = _cfg(base_url="http://100.101.102.103:8080")
+    r = providers.test_muse(cfg, transport=httpx.MockTransport(h))
+    assert r["ok"] is True
+    assert r["base"] == "http://100.101.102.103:8080"
+    assert seen and all(u.startswith("http://100.101.102.103:8080") for u in seen)
+
+
+def test_gateway_url_env_wins_over_ui(data_dir, monkeypatch):
+    monkeypatch.setenv("POV_IN_DOCKER", "1")
+    monkeypatch.setenv("MUSE_GATEWAY_URL", "https://may-win.tailnet.ts.net")
+    rec = Recorder()
+    cfg = _cfg(base_url="")  # UI de trong, .env quyet dinh
+    r = providers.test_muse(cfg, transport=httpx.MockTransport(rec.handler))
+    assert r["ok"] is True
+    assert r["base"] == "https://may-win.tailnet.ts.net"
+
+
+def test_connect_error_in_docker_mentions_tailscale(data_dir, monkeypatch):
+    monkeypatch.setenv("POV_IN_DOCKER", "1")
+
+    def h(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    r = providers.test_muse(_cfg(base_url="http://100.101.102.103:8080"), transport=httpx.MockTransport(h))
+    assert r["ok"] is False
+    assert "Tailscale" in r["message"]

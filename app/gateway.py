@@ -31,6 +31,9 @@ DEFAULT_BASE = "http://127.0.0.1:8080"
 APP_KEY_NAME = "pov-video-factory"
 ADMIN_PREFIX = "mk_admin"
 
+# Gợi ý Base URL khi app chạy trong container: 127.0.0.1 là chính container, không phải máy Windows.
+BASE_PLACEHOLDER = "http://100.x.y.z:8080 (Tailscale) hoặc http://192.168.1.20:8080 (LAN)"
+
 _DONE = ("succeeded", "success", "completed", "done", "finished")
 _FAIL = ("failed", "error", "cancelled", "canceled", "expired")
 _QUEUED = ("queued", "pending", "waiting", "created", "submitted", "idle")
@@ -41,9 +44,56 @@ class GatewayError(RuntimeError):
     pass
 
 
+def in_docker():
+    """App có đang chạy trong container không (Docker/Podman/k8s/LXC).
+
+    Đặt POV_IN_DOCKER=1/0 để ép giá trị (dùng cho test hoặc chạy lạ).
+    """
+    flag = os.environ.get("POV_IN_DOCKER")
+    if flag not in (None, ""):
+        return flag.strip().lower() not in ("0", "false", "no")
+    if Path("/.dockerenv").exists() or Path("/run/.containerenv").exists():
+        return True
+    try:
+        cg = Path("/proc/self/cgroup").read_text()
+    except OSError:
+        return False
+    return any(k in cg for k in ("docker", "kubepods", "containerd", "podman", "lxc"))
+
+
+def _host(url):
+    s = str(url or "").strip()
+    if "://" in s:
+        s = s.split("://", 1)[1]
+    s = s.split("/", 1)[0].split("?", 1)[0]
+    if s.startswith("["):  # IPv6
+        return s[1:s.find("]")] if "]" in s else s
+    return s.split(":", 1)[0]
+
+
+def is_loopback(url):
+    """Base URL trỏ về chính máy (localhost / 127.x / ::1 / 0.0.0.0)."""
+    h = _host(url).lower()
+    return h in ("localhost", "::1", "0.0.0.0", "[::1]") or h.startswith("127.")
+
+
+def base_hint(base):
+    """Cảnh báo cái bẫy hay gặp nhất: Base URL loopback trong khi app chạy trong container."""
+    if is_loopback(base) and in_docker():
+        return ("Base URL đang là %s — trong container địa chỉ này là chính container, không phải máy Windows "
+                "chạy muse.exe. Dùng Tailscale: http://100.x.y.z:8080 (lấy bằng `tailscale ip -4` trên máy "
+                "Windows), hoặc https://<tên-máy>.<tailnet>.ts.net nếu đã chạy `tailscale serve`." % base)
+    return ""
+
+
 def _base(cfg):
     b = (os.environ.get("MUSE_GATEWAY_URL") or str(cfg.get("base_url") or "")).strip().rstrip("/")
-    if not b or "apimart" in b:  # đổi provider nhưng chưa đổi Base URL -> dùng mặc định
+    if not b or "apimart" in b:  # đổi provider nhưng chưa đổi Base URL
+        if in_docker():
+            raise GatewayError(
+                "Chưa có Base URL của gateway. App đang chạy trong container nên 127.0.0.1 là chính container — "
+                "nhập địa chỉ Tailscale của máy Windows, ví dụ http://100.x.y.z:8080 "
+                "(hoặc https://<tên-máy>.<tailnet>.ts.net khi dùng `tailscale serve`).")
         b = DEFAULT_BASE
     if not b.startswith(("http://", "https://")):
         b = "http://" + b
@@ -140,11 +190,18 @@ class GatewayClient(object):
             with self._new(timeout) as c:
                 r = c.request(method, url, json=body, headers=headers or None)
         except httpx.HTTPError as e:
+            hint = base_hint(self.base)
+            fast = ""
+            if is_loopback(self.base) and not in_docker():
+                fast = "\n  -> app chạy cùng máy Windows thì 127.0.0.1 mới đúng; chạy trong Docker/VM thì phải dùng địa chỉ của máy kia."
+            elif not is_loopback(self.base):
+                fast = ("\n  -> gateway ở máy khác: kiểm tra đường mạng giữa 2 máy (Tailscale: `tailscale status`, "
+                        "`tailscale ping <tên-máy>`), firewall chỉ mở cổng đó cho IP của máy chạy app.")
             raise self.error(
                 "Không kết nối được gateway ở %s (%s).\n"
-                "  -> muse.exe đã chạy chưa? cổng có đúng không? (xem `muse info`)\n"
-                "  -> nếu gateway ở máy khác: Base URL phải là http://<ip-may-windows>:<cong> và firewall phải mở cổng đó."
-                % (self.base, e))
+                "  -> muse.exe đã chạy chưa? cổng có đúng không? (xem `muse info`, `netstat -ano | findstr :%s`)%s%s"
+                % (self.base, e, self.base.rsplit(":", 1)[-1].strip("/") or "8080",
+                   fast, ("\n  -> " + hint) if hint else ""))
         return r
 
     def _json(self, method, path, key, body=None, timeout=60):
@@ -362,6 +419,15 @@ def _percent(j):
 # ------------------------------------------------------------------ kiểm tra kết nối
 def doctor(cfg, transport=None):
     """Nút 'Kiểm tra & lưu': xác nhận admin key + key của app + tình trạng account."""
+    # 1. Bắt cái bẫy loopback-in-container trước khi gọi mạng (đỡ timeout 15s vô ích)
+    try:
+        base = _base(cfg)
+    except GatewayError as e:
+        return {"ok": False, "message": str(e), "accounts": [], "fix": "tailscale"}
+    hint = base_hint(base)
+    if hint:
+        return {"ok": False, "message": hint, "accounts": [], "fix": "tailscale"}
+
     try:
         c = GatewayClient(cfg, transport=transport, error_cls=GatewayError)
     except GatewayError as e:

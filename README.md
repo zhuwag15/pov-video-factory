@@ -129,16 +129,46 @@ trình duyệt không thấy. App chỉ giữ admin key + key app (đều bị c
 
 **Gateway ở máy khác (app chạy Docker/Proxmox, gateway chạy Windows):**
 
-- Base URL = `http://<ip-may-windows>:<cong>`, mở firewall cổng đó cho IP của máy chạy app.
-- **Đừng** mở cổng gateway ra Internet: ai vào được cổng là dùng account Muse của bạn. Chỉ LAN,
-  hoặc WireGuard/Tailscale giữa 2 máy.
-- Docker: thêm `extra_hosts` nếu dùng tên máy, hoặc cứ dùng IP LAN.
+Đây là cấu hình mặc định của repo này. Nhớ 1 điều: **trong container, `127.0.0.1` là chính container**,
+không phải máy Windows. Vì vậy ô Base URL **để trống mặc định** và app sẽ cảnh báo nếu bạn nhập loopback
+trong khi đang chạy Docker.
+
+**Cách khuyên dùng — Tailscale** (sạch hơn LAN, không mở cổng nào ra LAN):
+
+1. Cài Tailscale trên máy Windows và trên VM Ubuntu, đăng nhập cùng 1 tailnet.
+2. Trên máy Windows: `tailscale ip -4` → được `100.x.y.z`.
+   - `netstat -ano | findstr :8080` ra `0.0.0.0:8080` → dùng `http://100.x.y.z:8080`.
+   - Ra `127.0.0.1:8080` (chỉ nghe loopback) → bọc lại: `tailscale serve --bg http://127.0.0.1:8080`
+     rồi dùng `https://<tên-máy>.<tailnet>.ts.net` (bật HTTPS certs trong tailnet settings).
+3. Kiểm tra từ trong container trước khi mở UI:
+
+   ```bash
+   docker compose exec pov-video-factory python -c "import urllib.request as u;u.urlopen('http://100.x.y.z:8080/api/admin/accounts',timeout=8)"
+   ```
+
+   `401` = tới được gateway, chỉ thiếu key (đúng đường). `timeout / refused` = chưa thông đường.
+4. Cài đặt API → *Muse Gateway* → Base URL = địa chỉ trên → dán admin key → **Kiểm tra & lưu**.
+   Phải ra `Gateway OK ở http://100.x.y.z:8080 · 1/1 account sẵn sàng`.
+5. Cố định khỏi nhập lại: thêm `MUSE_GATEWAY_URL=http://100.x.y.z:8080` vào `.env` rồi
+   `docker compose up -d` (env thắng giá trị trong UI).
+
+**Cách 2 — LAN IP** (nếu Windows cùng dải với máy Proxmox):
+
+- Base URL = `http://<ip-may-windows>:<cong>`, mở firewall cổng đó **chỉ cho IP của máy chạy app**
+  (VM sau NAT thì phía Windows thấy IP của pve, không phải IP VM).
+- Gateway chỉ nghe loopback → bắc cầu bằng `netsh interface portproxy` (xem docs/DEPLOY-PROXMOX.md).
+
+**Đừng** port-forward cổng gateway ra Internet: ai vào được cổng là dùng hết account Muse của bạn.
+Chỉ LAN hoặc Tailscale/WireGuard giữa 2 máy. Máy Windows ngủ hoặc đổi IP → job gãy giữa chừng:
+đặt DHCP reservation, tắt sleep, và cho muse.exe tự chạy lại (Task Scheduler / NSSM).
 
 **Khi có lỗi:**
 
 | Thông báo | Nghĩa |
 |---|---|
-| `Không kết nối được gateway ở ...` | muse.exe chưa chạy / sai cổng / firewall chặn |
+| `Base URL đang là http://127.0.0.1:8080 — trong container ...` | app chạy Docker nên loopback là chính container → nhập địa chỉ Tailscale của máy Windows |
+| `Chưa có Base URL của gateway ...` | ô Base URL đang trống trong khi chạy container |
+| `Không kết nối được gateway ở ...` | muse.exe chưa chạy / sai cổng / firewall chặn / Tailscale chưa thông (`tailscale ping`) |
 | `... 401: invalid admin key` | dán nhầm key app (`mk_live_`) vào ô admin key |
 | `Gateway OK ... nhưng chưa có account` | chưa nạp cookie (bước 3) |
 | `... không cái nào sống` | cookie hết hạn → nạp cookie mới hoặc bấm **Gia hạn** |

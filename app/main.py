@@ -82,7 +82,11 @@ def put_settings(body: dict):
 
 @app.get("/api/providers")
 def get_providers():
-    return providers.public_presets()
+    from . import gateway
+    data = providers.public_presets()
+    # UI can biet dang chay trong container de canh bao Base URL loopback (127.0.0.1 = chinh container)
+    data["runtime"] = {"in_docker": gateway.in_docker()}
+    return data
 
 
 @app.post("/api/providers/vision/check")

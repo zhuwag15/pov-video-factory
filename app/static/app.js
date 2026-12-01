@@ -463,8 +463,15 @@ function onMuseProvider(k) {
   const gwbox = $('.gwbox[data-sec="muse-gw"]', form);
   if (gwbox) gwbox.hidden = !gw;
   const base = form.elements["muse.base_url"];
-  if (gw && (!base.value || /apimart/.test(base.value))) base.value = p.base_url || "http://127.0.0.1:8080";
-  else if (!gw && /127\.0\.0\.1|localhost/.test(base.value || "")) base.value = p.base_url || "https://api.apimart.ai";
+  if (gw) {
+    base.placeholder = p.base_placeholder || "http://100.x.y.z:8080 (Tailscale) hoặc http://192.168.1.20:8080 (LAN)";
+    // Không tự điền 127.0.0.1: app chạy Docker thì loopback là chính container, không phải máy Windows
+    if (/apimart/.test(base.value || "")) base.value = "";
+  } else {
+    base.placeholder = "https://api.apimart.ai";
+    if (/127\.0\.0\.1|localhost/.test(base.value || "")) base.value = p.base_url || "https://api.apimart.ai";
+  }
+  gwBaseWarn();
   const key = form.elements["muse.api_key"];
   key.placeholder = gw ? "Dán admin key mk_admin_... (muse.exe in ra khi khởi động)" : "Dán key vào đây";
   const a = $('[data-keyurl="muse"]', form);
@@ -473,6 +480,25 @@ function onMuseProvider(k) {
   keyState("muse", k);
   if (gw) gatewayAccounts(); else $("#gw-accounts").innerHTML = "";
 }
+
+// Canh bao Base URL loopback khi app chay trong container
+function gwBaseWarn() {
+  const el = $("#gw-base-warn");
+  if (!el) return;
+  const gw = form.elements["muse.provider"].value === "gateway";
+  const base = (form.elements["muse.base_url"].value || "").trim();
+  const loop = /^(https?:\/\/)?(localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(base);
+  const docker = !!(presets.runtime && presets.runtime.in_docker);
+  if (gw && loop && docker) {
+    el.hidden = false;
+    el.textContent = "Base URL này là chính container, không phải máy Windows chạy muse.exe. "
+      + "Dùng địa chỉ Tailscale của máy Windows: http://100.x.y.z:8080 (lấy bằng `tailscale ip -4`), "
+      + "hoặc https://<tên-máy>.<tailnet>.ts.net nếu đã chạy `tailscale serve`.";
+  } else {
+    el.hidden = true; el.textContent = "";
+  }
+}
+if (form.elements["muse.base_url"]) form.elements["muse.base_url"].addEventListener("input", gwBaseWarn);
 
 // ------------------------------------------------- Muse Gateway: nạp cookie + account
 function gwMsg(text, ok) {

@@ -64,7 +64,8 @@ MUSE_PROVIDERS = {
     },
     "gateway": {
         "label": "Muse Gateway (muse.exe tự host)",
-        "base_url": "http://127.0.0.1:8080",
+        "base_url": "",  # để trống: app trong Docker không được mặc định 127.0.0.1 (đó là chính container)
+        "base_placeholder": "http://100.x.y.z:8080 (Tailscale) hoặc http://192.168.1.20:8080 (LAN)",
         "models": [],
         "key_url": "",
         "key_hint": "admin key mk_admin_... (muse.exe in ra khi khởi động)",

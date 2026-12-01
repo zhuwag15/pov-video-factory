@@ -17,6 +17,34 @@ let job = null;
 let pollTimer = null;
 let pickedFile = null;
 let categories = [];
+const TARGETS = [15, 20, 30, 40, 60, 90, 120, 180, 300];
+
+function fmtSec(t) {
+  t = Math.round(t);
+  if (t < 60) return t + " giây";
+  const m = Math.floor(t / 60), r = t % 60;
+  return m + " phút" + (r ? " " + r + " giây" : "");
+}
+function fillTargets(sel, value) {
+  const opts = TARGETS.map(t => `<option value="${t}">${fmtSec(t)}</option>`);
+  opts.push('<option value="custom">Tùy chỉnh…</option>');
+  sel.innerHTML = opts.join("");
+  sel.value = TARGETS.includes(+value) ? String(value) : "custom";
+}
+function targetOf(sel, customInput) {
+  return sel.value === "custom" ? Math.max(2, Math.min(300, +customInput.value || 0)) : +sel.value;
+}
+let _planSeq = 0;
+async function showPlan(el, target, secs) {
+  const seq = ++_planSeq;
+  try {
+    const p = await api(`/api/plan?target_sec=${target}&clip_seconds=${secs}`);
+    if (seq !== _planSeq) return;
+    el.innerHTML = `→ <b>${p.clip_count} clip × ${p.clip_seconds}s</b>, video ra ≈ <b>${fmtSec(p.total_sec)}</b>` +
+      ` · Muse tạo ${p.muse_seconds}s ≈ <b>$${p.est_cost_usd.toFixed(2)}</b>` +
+      (p.capped ? ` · <span class="warn">tối đa ${p.max_sec / 60} phút</span>` : "");
+  } catch (_) { el.textContent = ""; }
+}
 
 // ------------------------------------------------------------- helpers
 async function api(path, opts = {}) {
@@ -139,18 +167,34 @@ function fillProduct() {
   $("#p-outfit").value = p.outfit || "";
   $("#p-nails").value = p.nails || "";
   $("#p-animal").value = p.animal || "";
-  $("#j-clips").value = job.clip_count;
+  const t = job.target_sec || job.clip_count * job.clip_seconds;
+  fillTargets($("#j-target"), t);
+  $("#j-target-custom").value = t;
+  $("#j-target-custom-wrap").hidden = $("#j-target").value !== "custom";
   $("#j-secs").value = job.clip_seconds;
   updateTotal();
   const a = job.analysis;
   $("#conf").textContent = a && a.confidence != null ? `AI chắc ${Math.round(a.confidence * 100)}%` : "";
 }
+function jobTarget() { return targetOf($("#j-target"), $("#j-target-custom")); }
 function updateTotal() {
-  const n = +$("#j-clips").value || 0, s = +$("#j-secs").value || 0;
-  $("#total-len").textContent = `≈ ${n * s} giây`;
+  showPlan($("#plan-line"), jobTarget(), +$("#j-secs").value || 10);
 }
-$("#j-clips").addEventListener("input", updateTotal);
-$("#j-secs").addEventListener("input", updateTotal);
+// doi do dai: chua clip nao chay -> ap dung ngay; da co clip -> phai bam "Tao lai prompt"
+let _applyT = null;
+function onLengthChange() {
+  $("#j-target-custom-wrap").hidden = $("#j-target").value !== "custom";
+  updateTotal();
+  if (!job) return;
+  const started = (job.clips || []).some(c => c.task_id || c.status === "done");
+  clearTimeout(_applyT);
+  if (started) { $("#btn-regen").classList.add("primary"); return; }
+  _applyT = setTimeout(() => editJob({ product: readProduct(), target_sec: jobTarget(),
+                                       clip_seconds: +$("#j-secs").value }), 600);
+}
+$("#j-target").addEventListener("change", onLengthChange);
+$("#j-target-custom").addEventListener("input", onLengthChange);
+$("#j-secs").addEventListener("input", onLengthChange);
 
 function readProduct() {
   return {
@@ -267,11 +311,15 @@ async function editJob(body, msg) {
     if (msg) toast(msg);
   } catch (e) { toast(e.message, true); }
 }
-$("#btn-regen").addEventListener("click", () => editJob({
-  product: readProduct(), clip_count: +$("#j-clips").value, clip_seconds: +$("#j-secs").value, regenerate: true,
-}, "Đã tạo lại prompt"));
+$("#btn-regen").addEventListener("click", () => {
+  const started = (job.clips || []).some(c => c.task_id || c.status === "done");
+  if (started && !confirm("Tạo lại prompt sẽ bỏ các clip đã tạo (lần chạy sau gọi Muse lại từ đầu). Tiếp tục?")) return;
+  $("#btn-regen").classList.remove("primary");
+  editJob({ product: readProduct(), target_sec: jobTarget(), clip_seconds: +$("#j-secs").value, regenerate: true },
+          "Đã tạo lại prompt");
+});
 $("#btn-seed").addEventListener("click", () => editJob({
-  product: readProduct(), clip_count: +$("#j-clips").value, clip_seconds: +$("#j-secs").value, new_seed: true,
+  product: readProduct(), target_sec: jobTarget(), clip_seconds: +$("#j-secs").value, new_seed: true,
 }, "Đã đổi bối cảnh/nhạc/động vật"));
 $("#btn-save-prompts").addEventListener("click", () => editJob({
   prompts: $$("#clips textarea").map(t => t.value),
@@ -428,11 +476,13 @@ function msg(sec, text, ok) {
   el.className = "checkmsg" + (text ? (ok ? " ok" : " bad") : "");
 }
 
+function settingsTarget() { return targetOf(form.elements["muse.target_sec"], $("#s-target-custom")); }
 function updateSTotal() {
-  const n = +form.elements["muse.clips"].value || 0, sec = +form.elements["muse.clip_seconds"].value || 0;
-  $("#s-total").textContent = `≈ ${n * sec} giây / video`;
+  $("#s-target-custom-wrap").hidden = form.elements["muse.target_sec"].value !== "custom";
+  showPlan($("#s-total"), settingsTarget(), +form.elements["muse.clip_seconds"].value || 10);
 }
-form.elements["muse.clips"].addEventListener("input", updateSTotal);
+form.elements["muse.target_sec"].addEventListener("change", updateSTotal);
+$("#s-target-custom").addEventListener("input", updateSTotal);
 form.elements["muse.clip_seconds"].addEventListener("input", updateSTotal);
 
 async function loadSettings() {
@@ -447,9 +497,11 @@ async function loadSettings() {
   });
   form.elements["muse.api_key"].value = "";
   form.elements["vision.api_key"].value = "";
+  fillTargets(form.elements["muse.target_sec"], saved.muse.target_sec);
+  $("#s-target-custom").value = saved.muse.target_sec;
   setPills("muse.provider", presets.muse, saved.muse.provider, onMuseProvider);
   setPills("vision.provider", presets.vision, saved.vision.provider, onVisionProvider);
-  setPills("merge.mode", MERGE_MODES, saved.merge.mode, onMergeMode);
+  setPills("merge.mode", MERGE_MODES, saved.merge.mode, (k) => { onMergeMode(k); });
   onMuseProvider(saved.muse.provider);
   onVisionProvider(saved.vision.provider, false);
   setModels((presets.vision[saved.vision.provider] || {}).models || [], saved.vision.model);
@@ -465,6 +517,7 @@ function readForm() {
     body[sec] = body[sec] || {};
     body[sec][key] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
   });
+  body.muse.target_sec = settingsTarget();
   const custom = $("#vision-model-custom").value.trim();
   if (custom) body.vision.model = custom;
   return body;

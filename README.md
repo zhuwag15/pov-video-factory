@@ -4,7 +4,7 @@ Web app tạo video POV affiliate (TikTok/Shopee, dọc 9:16) từ **một ảnh
 
 1. **Tải ảnh** → AI nhận diện sản phẩm (tên, danh mục, đặc điểm, gợi ý trang phục và màu móng).
 2. **Sinh prompt** cho từng clip bằng `app/pov_prompt.py`. Prompt được ghép từ template có sẵn (10 danh mục, mỗi danh mục có góc quay và luật vật lý riêng), không do LLM viết tự do. Bạn sửa được trước khi chạy.
-3. **Gọi Muse Video** (`muse-video-ext` qua APIMart) để tạo **4 clip × 10 giây** (chỉnh được):
+3. **Chọn độ dài video** (15 giây … 5 phút, hoặc tự nhập). App tự tính số clip, rồi **gọi Muse Video** (`muse-video-ext` qua APIMart), mỗi clip tối đa 10 giây:
    - clip 1: ảnh tham chiếu là ảnh sản phẩm (đã đưa về 9:16, nền mờ, không cắt mất sản phẩm)
    - clip k: ảnh tham chiếu là **khung hình cuối của clip k−1** + ảnh sản phẩm
 4. **Ghép** các clip bằng ffmpeg thành một video khoảng 39 giây (720×1280, 30 fps). Mặc định có crossfade ở chỗ nối và chuẩn âm lượng.
@@ -49,6 +49,30 @@ Chi tiết:
 - Base URL và model nằm trong mục **Nâng cao**. Có thể đặt `MUSE_API_KEY` / `VISION_API_KEY` trong `.env`, biến môi trường được ưu tiên hơn file.
 - `APP_PASSWORD` bật đăng nhập Basic Auth cho toàn bộ app.
 
+## Độ dài video
+
+Chọn ở trang job (hoặc đặt mặc định trong Cài đặt): 15 giây, 20, 30, 40, 1 phút, 1 phút 30, 2, 3, 5 phút, hoặc **Tùy chỉnh**. App tính số clip sao cho video ra **gần nhất** với độ dài đã chọn, có tính phần hao ở chỗ nối khi ghép Mượt:
+
+```
+độ dài thật = N × giây_mỗi_clip − (N − 1) × (crossfade + frame bỏ)
+```
+
+| Chọn | Số clip (10 giây/clip, ghép Mượt) | Video ra | Muse tính tiền |
+|---|---|---|---|
+| 40 giây | 4 | ≈ 38,8 giây | 40 giây |
+| 1 phút | 6 | ≈ 58 giây | 60 giây |
+| 2 phút | 12 | ≈ 1 phút 56 giây | 120 giây |
+| 5 phút | 30 (tối đa) | ≈ 4 phút 48 giây | 300 giây |
+
+Dưới ô chọn có dòng ước tính chi phí, theo giá USD/giây chỉnh trong *Cài đặt → Muse → Nâng cao*. Mặc định 0,0029 USD/giây là giá "Official" trên APIMart lúc viết.
+
+**Vì sao không tạo một lần 60 giây?** Model video tạo cả khối không gian × thời gian cùng lúc. Chi phí tính toán tăng nhanh theo độ dài, dữ liệu huấn luyện phần lớn là clip ngắn, và càng dài thì sản phẩm, tay, logo càng "trôi". Muse giới hạn 2–10 giây mỗi lần gọi, nên video dài = nhiều clip nối nhau:
+
+- clip k nhận **[khung hình cuối của clip k−1, ảnh sản phẩm]**: khung hình cuối giữ liền mạch, ảnh sản phẩm gửi lại ở **mọi** clip để chuỗi dài không bị trôi dần khỏi sản phẩm thật
+- prompt của mọi clip dùng chung bối cảnh, nhạc, động vật, trang phục (cùng seed)
+
+Giới hạn: Muse coi ảnh là tham chiếu, không cam kết dùng làm khung hình đầu. Ảnh tĩnh chỉ mang hình dáng, không mang chuyển động (tay đang xoay ở cuối clip trước, clip sau có thể bắt đầu từ trạng thái đứng yên). Chế độ ghép Mượt che phần này bằng cách bỏ frame trùng và crossfade. Video càng dài thì động tác lặp lại càng dễ thấy, nên với video trên 1 phút, hãy đọc lại và thêm biến tấu động tác vào prompt các clip giữa.
+
 ## Ghép video: 2 chế độ
 
 | Chế độ | Cách làm | Khi nào dùng |
@@ -58,7 +82,7 @@ Chi tiết:
 
 Cả hai chế độ đều ghim cố định profile encode: H.264 high, yuv420p, 30 fps, GOP 60 (`-g 60 -keyint_min 60 -sc_threshold 0`), timebase `1/15360`, AAC 44.1 kHz stereo, `+faststart`.
 
-Mỗi chỗ nối ở chế độ Mượt làm video ngắn đi `crossfade + frame bỏ` (mặc định 0,4 giây). 4 clip × 10 giây ra khoảng 38,8 giây.
+Mỗi chỗ nối ở chế độ Mượt làm video ngắn đi `crossfade + frame bỏ` (mặc định 0,4 giây). Bảng ở mục *Độ dài video* đã tính phần này.
 
 Nút **Ghép lại** trong job ghép lại các clip đã có theo chế độ đang chọn trong Cài đặt, **không gọi Muse**. Dùng để thử Mượt với Nhanh, hoặc đổi độ dài crossfade.
 
@@ -96,6 +120,7 @@ app/
   media.py       ffmpeg/Pillow: ảnh 9:16, frame cuối, ghép Nhanh/Mượt
   pov_prompt.py  bộ sinh prompt (bản đã sửa lỗi, dùng được cả CLI)
   config.py      cài đặt
+  plan.py        độ dài mong muốn → số clip, độ dài thật, ước tính chi phí
   static/        giao diện (HTML/CSS/JS thuần)
 tests/           pytest: prompt, API, pipeline mock, parse phản hồi Muse/AI
 examples/        products.example.json cho CLI

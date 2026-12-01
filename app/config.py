@@ -18,7 +18,9 @@ DEFAULTS = {
         "api_key": "",
         "model": "muse-video-ext",
         "clip_seconds": 10,
-        "clips": 4,
+        "clips": 4,             # ban cu; nay tinh tu target_sec
+        "target_sec": 40,       # do dai video mong muon (giay)
+        "price_per_sec": 0.0029,  # USD/giay Muse de uoc tinh chi phi (gia APIMart "Official")
         "aspect_ratio": "9:16",
         "resolution": "720p",
         "poll_interval_sec": 6,
@@ -94,7 +96,14 @@ def save(new):
         merged["vision"]["api_key"] = ""
     m = merged["muse"]
     m["clip_seconds"] = max(2, min(10, int(m.get("clip_seconds") or 10)))
-    m["clips"] = max(1, min(8, int(m.get("clips") or 4)))
+    from .plan import MAX_CLIPS, total_for
+    m["clips"] = max(1, min(MAX_CLIPS, int(m.get("clips") or 4)))
+    nm = (new or {}).get("muse") or {}
+    if "clips" in nm and "target_sec" not in nm:
+        # tuong thich ban cu: chi gui so clip -> doi ra do dai tuong ung
+        m["target_sec"] = int(round(total_for(m["clips"], m["clip_seconds"], merged["merge"])))
+    m["target_sec"] = max(2, min(MAX_CLIPS * 10, int(m.get("target_sec") or 40)))
+    m["price_per_sec"] = max(0.0, float(m.get("price_per_sec") or 0))
     m["poll_interval_sec"] = max(2, int(m.get("poll_interval_sec") or 6))
     m["poll_timeout_sec"] = max(60, int(m.get("poll_timeout_sec") or 900))
     g = merged["merge"]

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, jobs, providers, vision
+from . import config, jobs, plan, providers, vision
 from . import pov_prompt as pp
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -96,6 +96,18 @@ def check_muse(body: dict):
     return providers.test_muse(config.resolve_secret("muse", body))
 
 
+@app.get("/api/plan")
+def get_plan(target_sec: int, clip_seconds: Optional[int] = None):
+    """Do dai mong muon -> so clip, do dai that, uoc tinh chi phi (theo che do ghep dang chon)."""
+    s = config.load()
+    c = clip_seconds or s["muse"]["clip_seconds"]
+    t = max(2, min(plan.MAX_CLIPS * 10, int(target_sec)))
+    out = plan.plan(t, max(2, min(10, int(c))), s["merge"], s["muse"]["price_per_sec"])
+    out["choices"] = plan.TARGET_CHOICES
+    out["max_sec"] = plan.MAX_CLIPS * 10
+    return out
+
+
 @app.get("/api/categories")
 def categories():
     return [{"key": k, "label": vision.CATEGORY_HELP.get(k, k)} for k in pp.CATEGORIES]
@@ -142,13 +154,14 @@ class EditBody(BaseModel):
     clip_seconds: Optional[int] = None
     new_seed: bool = False
     regenerate: bool = False
+    target_sec: Optional[int] = None
 
 
 @app.put("/api/jobs/{job_id}")
 def edit_job(job_id: str, body: EditBody):
     return _guard(jobs.edit, job_id, product=body.product, prompts=body.prompts,
                   clip_count=body.clip_count, clip_seconds=body.clip_seconds,
-                  new_seed=body.new_seed, regenerate=body.regenerate)
+                  new_seed=body.new_seed, regenerate=body.regenerate, target_sec=body.target_sec)
 
 
 @app.post("/api/jobs/{job_id}/start")

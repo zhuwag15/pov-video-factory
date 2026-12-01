@@ -64,10 +64,11 @@
                   </select>
                 </label>
                 <div class="row">
-                  <label class="field small">Số clip<input id="j-clips" type="number" min="1" max="8"></label>
+                  <label class="field small">Độ dài video<select id="j-target" class="target-select"></select></label>
+                  <label class="field small" id="j-target-custom-wrap" hidden>Số giây<input id="j-target-custom" type="number" min="2" max="300"></label>
                   <label class="field small">Giây / clip<input id="j-secs" type="number" min="2" max="10"></label>
-                  <span id="total-len" class="muted"></span>
                 </div>
+                <p id="plan-line" class="plan-line"></p>
                 <div class="row">
                   <button id="btn-regen">Tạo lại prompt</button>
                   <button id="btn-seed" title="Đổi bối cảnh, nhạc, động vật">Đổi biến thể</button>
@@ -138,10 +139,11 @@
               <div class="checkmsg" data-msg="muse"></div>
             </div>
             <div class="row">
-              <label class="field small">Số clip<input name="muse.clips" type="number" min="1" max="8"></label>
+              <label class="field small">Độ dài mặc định<select name="muse.target_sec" class="target-select"></select></label>
+              <label class="field small" id="s-target-custom-wrap" hidden>Số giây<input id="s-target-custom" type="number" min="2" max="300"></label>
               <label class="field small">Giây / clip<input name="muse.clip_seconds" type="number" min="2" max="10"></label>
-              <span id="s-total" class="muted"></span>
             </div>
+            <p id="s-total" class="plan-line"></p>
             <details>
               <summary>Nâng cao</summary>
               <label class="field">Base URL<input name="muse.base_url"></label>
@@ -154,6 +156,7 @@
                 <label class="field small">Hỏi trạng thái mỗi (s)<input name="muse.poll_interval_sec" type="number" min="2"></label>
                 <label class="field small">Chờ tối đa (s)<input name="muse.poll_timeout_sec" type="number" min="60"></label>
               </div>
+              <label class="field small">Giá Muse (USD / giây, để ước tính)<input name="muse.price_per_sec" type="number" step="0.0001" min="0"></label>
             </details>
           </div>
 

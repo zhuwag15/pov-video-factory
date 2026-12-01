@@ -331,3 +331,54 @@ def test_doi_nha_cung_cap_bo_key_cu(client):
     client.put("/api/settings", json={"muse": {"provider": "apimart"}})
     assert config.load()["muse"]["api_key"] == "muse-key-000111"
     assert client.get("/api/providers").json()["vision"]["gemini"]["key_url"].startswith("https://")
+
+
+# ---------------------------------------------------------------- do dai video
+from app import plan
+
+SMOOTH = {"mode": "smooth", "xfade_sec": 0.3, "trim_frames": 3}
+FAST = {"mode": "fast"}
+
+
+def test_plan_so_clip_theo_do_dai():
+    assert plan.clips_for(60, 10, FAST) == 6 and plan.total_for(6, 10, FAST) == 60
+    p = plan.plan(60, 10, SMOOTH, 0.0029)
+    assert p["clip_count"] == 6 and p["total_sec"] == 58.0        # 60 - 5 cho noi x 0.4s
+    assert p["muse_seconds"] == 60 and p["est_cost_usd"] == 0.174
+    assert plan.plan(120, 10, SMOOTH)["clip_count"] == 12
+    assert plan.plan(300, 10, SMOOTH)["clip_count"] == plan.MAX_CLIPS
+    assert plan.plan(15, 10, SMOOTH)["clip_count"] == 2           # 19.6s gan 15 hon 10s
+    assert plan.plan(5, 10, SMOOTH)["clip_count"] == 1
+    assert plan.plan(60, 8, SMOOTH)["clip_count"] == 8            # 8 x 8 - 7 x 0.4 = 61.2
+
+
+def test_api_plan_va_doi_do_dai_job(client):
+    client.put("/api/settings", json={"muse": {"provider": "mock", "target_sec": 60, "clip_seconds": 10},
+                                      "vision": {"provider": "none"}})
+    r = client.get("/api/plan", params={"target_sec": 90}).json()
+    assert r["clip_count"] == 9 and r["max_sec"] == 300
+    j = client.post("/api/jobs", files={"image": ("a.png", _png(), "image/png")}).json()
+    assert j["target_sec"] == 60 and len(j["clips"]) == 6
+    assert "Đây là đoạn 6/6" in j["clips"][5]["prompt"]
+    j = client.put("/api/jobs/" + j["id"], json={"target_sec": 120}).json()
+    assert j["clip_count"] == 12 and len(j["clips"]) == 12
+    j = client.put("/api/jobs/" + j["id"], json={"target_sec": 30, "clip_seconds": 5}).json()
+    assert j["clip_count"] == plan.clips_for(30, 5, config.load()["merge"]) == 6   # 6x5-5x0.4=28s
+
+
+def test_chuoi_dai_60s_mock(client):
+    """10 clip x 3s (mock) -> kiem tra chuoi dai van noi frame cuoi + ghep dung do dai."""
+    client.put("/api/settings", json={"muse": {"provider": "mock", "target_sec": 27, "clip_seconds": 3},
+                                      "vision": {"provider": "none"}})
+    j = client.post("/api/jobs", files={"image": ("a.png", _png(), "image/png")}).json()
+    n = j["clip_count"]
+    assert n == 10
+    client.post("/api/jobs/%s/start" % j["id"])
+    j = _wait(client, j["id"], timeout=300)
+    assert j["status"] == "done", j["error"]
+    assert abs(j["final_duration"] - plan.total_for(n, 3, config.load()["merge"])) < 0.15
+    tasks = muse.MockMuseClient._tasks
+    d = jobs.job_dir(j["id"])
+    for c in j["clips"][1:]:
+        prev = media.to_data_uri(d / ("frame_%02d.jpg" % (c["index"] - 1)))
+        assert tasks[c["task_id"]]["images"][0] == prev   # dung frame cuoi clip truoc

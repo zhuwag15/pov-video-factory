@@ -134,3 +134,8 @@ summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 60
 .savebar { margin-top: 20px; }
 .banner { background: #fff3dd; border: 1px solid #f0d9a8; color: #6b4a10; border-radius: var(--radius); padding: 12px 16px; margin-bottom: 20px; }
 .banner a { color: var(--accent); font-weight: 600; }
+
+.plan-line { font-size: 13px; margin: 0 0 12px; color: var(--ink); background: #f3efe9; border-radius: 8px; padding: 8px 10px; }
+.plan-line:empty { display: none; }
+.plan-line .warn { color: var(--err); font-weight: 600; }
+.clip textarea { min-height: 170px; }

@@ -20,7 +20,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from . import config, media, muse, vision
+from . import config, media, muse, plan, vision
 from . import pov_prompt as pp
 
 REF_ORDER_NOTE = "Ảnh tham chiếu thứ nhất là khung hình cuối đó, ảnh thứ hai là ảnh sản phẩm thật @san-pham."
@@ -103,6 +103,7 @@ def create(image_bytes, hint=""):
         shutil.rmtree(d, ignore_errors=True)
         raise ValueError("Không đọc được ảnh: %s" % e)
     s = config.load()
+    pl = plan.plan(s["muse"]["target_sec"], s["muse"]["clip_seconds"], s["merge"], s["muse"]["price_per_sec"])
     job = {
         "id": job_id,
         "created_at": time.time(),
@@ -112,7 +113,8 @@ def create(image_bytes, hint=""):
         "hint": hint or "",
         "seed": random.randrange(1 << 30),
         "clip_seconds": s["muse"]["clip_seconds"],
-        "clip_count": s["muse"]["clips"],
+        "clip_count": pl["clip_count"],
+        "target_sec": pl["target_sec"],
         "product": {},
         "analysis": None,
         "clips": [],
@@ -165,7 +167,7 @@ def _rebuild_prompts(job, s=None):
 
 
 def edit(job_id, product=None, prompts=None, clip_count=None, clip_seconds=None,
-         new_seed=False, regenerate=False):
+         new_seed=False, regenerate=False, target_sec=None):
     """Sua thong tin san pham / prompt. Sua prompt clip k -> clip k..n phai lam lai."""
     def fn(j):
         if j["status"] in ACTIVE:
@@ -174,11 +176,16 @@ def edit(job_id, product=None, prompts=None, clip_count=None, clip_seconds=None,
         if product is not None:
             allowed = ("name", "shop", "category", "details", "outfit", "nails", "accessories", "animal")
             j["product"].update({k: str(v) for k, v in product.items() if k in allowed})
-        if clip_count is not None and int(clip_count) != j["clip_count"]:
-            j["clip_count"] = max(1, min(8, int(clip_count)))
-            changed_struct = True
-        if clip_seconds is not None and int(clip_seconds) != j["clip_seconds"]:
+        old_n, old_c = j["clip_count"], j["clip_seconds"]
+        if clip_seconds is not None:
             j["clip_seconds"] = max(2, min(10, int(clip_seconds)))
+        if target_sec is not None:
+            s = config.load()
+            j["target_sec"] = max(2, min(plan.MAX_CLIPS * 10, int(target_sec)))
+            j["clip_count"] = plan.clips_for(j["target_sec"], j["clip_seconds"], s["merge"])
+        elif clip_count is not None:
+            j["clip_count"] = max(1, min(plan.MAX_CLIPS, int(clip_count)))
+        if (j["clip_count"], j["clip_seconds"]) != (old_n, old_c):
             changed_struct = True
         if new_seed:
             j["seed"] = random.randrange(1 << 30)

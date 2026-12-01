@@ -62,6 +62,13 @@ MUSE_PROVIDERS = {
         "key_url": "https://apimart.ai/model/muse-video",
         "key_hint": "Bearer key của APIMart",
     },
+    "gateway": {
+        "label": "Muse Gateway (muse.exe tự host)",
+        "base_url": "http://127.0.0.1:8080",
+        "models": [],
+        "key_url": "",
+        "key_hint": "admin key mk_admin_... (muse.exe in ra khi khởi động)",
+    },
     "mock": {
         "label": "Mock (clip giả, không tốn tiền)",
         "base_url": "",
@@ -175,10 +182,15 @@ def list_vision_models(cfg, transport=None):
 
 
 def test_muse(cfg, transport=None):
-    """APIMart khong co endpoint 'ping' cong khai -> hoi 1 task khong ton tai:
-    401/403 = key sai; cac ma khac (404/400...) = key duoc chap nhan. Khong tao task, khong ton tien."""
-    if (cfg.get("provider") or "") == "mock":
+    """Kiem tra key Muse.
+    - apimart: hoi 1 task khong ton tai (401/403 = key sai, con lai = key OK), khong ton tien.
+    - gateway: doc admin API + xac nhan key cua app duoc /v1 chap nhan, kem tinh trang account."""
+    prov = (cfg.get("provider") or "")
+    if prov == "mock":
         return {"ok": True, "message": "Chế độ Mock — không cần key."}
+    if prov == "gateway":
+        from .gateway import doctor
+        return doctor(cfg, transport=transport)
     if not cfg.get("api_key"):
         return {"ok": False, "message": "Chưa dán API key."}
     base = (cfg.get("base_url") or MUSE_PROVIDERS["apimart"]["base_url"]).rstrip("/")
@@ -193,3 +205,37 @@ def test_muse(cfg, transport=None):
     if r.status_code >= 500:
         return {"ok": False, "message": "Máy chủ Muse đang lỗi (HTTP %d), thử lại sau." % r.status_code}
     return {"ok": True, "message": "Key được Muse chấp nhận."}
+
+
+# ---------------------------------------------------------------- gateway (tu host)
+def _gw(cfg):
+    from .gateway import GatewayClient
+    return GatewayClient(cfg)
+
+
+def muse_accounts(cfg):
+    """Danh sach account trong pool cua gateway (kem trang thai song/chet)."""
+    from .gateway import _live
+    accs = _gw(cfg).accounts()
+    out = []
+    for a in accs:
+        out.append({
+            "id": str(a.get("id") or a.get("account_id") or ""),
+            "name": str(a.get("name") or ""),
+            "status": str(a.get("status") or a.get("state") or ""),
+            "live": _live(a),
+            "expires_at": a.get("expires_at") or a.get("expired_at"),
+            "last_error": str(a.get("last_error") or a.get("error") or "")[:300],
+        })
+    return {"ok": True, "accounts": out}
+
+
+def muse_add_account(cfg, cookie, name="acc", proxy=""):
+    """Nap cookie hatch_sess vao gateway. Cookie chi di tu server -> gateway, khong luu trong app."""
+    r = _gw(cfg).add_account(name, cookie, proxy)
+    return {"ok": True, "message": "Đã nạp cookie vào gateway.", "result": r}
+
+
+def muse_renew_account(cfg, account_id):
+    r = _gw(cfg).renew_account(account_id)
+    return {"ok": True, "message": "Đã gửi yêu cầu gia hạn.", "result": r}

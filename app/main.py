@@ -96,6 +96,24 @@ def check_muse(body: dict):
     return providers.test_muse(config.resolve_secret("muse", body))
 
 
+# --- gateway tu host (muse.exe): quan ly pool account / cookie hatch_sess ---
+@app.get("/api/providers/muse/accounts")
+def muse_accounts():
+    return _guard(providers.muse_accounts, config.load()["muse"])
+
+
+@app.post("/api/providers/muse/account")
+def muse_add_account(body: dict):
+    """Nap cookie muse.ai vao gateway. Cookie chi chay server -> gateway, khong luu trong app."""
+    return _guard(providers.muse_add_account, config.resolve_secret("muse", body),
+                  body.get("cookie") or "", body.get("name") or "acc", body.get("proxy") or "")
+
+
+@app.post("/api/providers/muse/account/{account_id}/renew")
+def muse_renew_account(account_id: str):
+    return _guard(providers.muse_renew_account, config.load()["muse"], account_id)
+
+
 @app.get("/api/plan")
 def get_plan(target_sec: int, clip_seconds: Optional[int] = None):
     """Do dai mong muon -> so clip, do dai that, uoc tinh chi phi (theo che do ghep dang chon)."""

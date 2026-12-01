@@ -138,6 +138,20 @@
               <div class="keymeta"><span data-keystate="muse"></span><a data-keyurl="muse" target="_blank" rel="noopener">Lấy key ở đâu?</a></div>
               <div class="checkmsg" data-msg="muse"></div>
             </div>
+            <div class="gwbox" data-sec="muse-gw" hidden>
+              <label class="field">Cookie muse.ai — chỉ cần nạp 1 lần, hoặc khi cookie hết hạn
+                <textarea id="gw-cookie" placeholder="datr=...; sb=...; hatch_sess=..."></textarea>
+              </label>
+              <div class="row">
+                <label class="field small">Tên account<input id="gw-name" value="acc1"></label>
+                <button type="button" class="primary" id="gw-add">Nạp cookie vào gateway</button>
+              </div>
+              <div class="checkmsg" id="gw-msg"></div>
+              <div class="gwacc" id="gw-accounts"></div>
+              <p class="muted">Lấy ở DevTools → Application → Cookies → https://muse.ai (giá trị <b>hatch_sess</b>;
+                copy cả <b>datr</b>, <b>sb</b> để gateway tự gia hạn link). Cookie chỉ đi từ server này sang gateway —
+                không lưu trong app, không lộ ra trình duyệt. Mỗi account chạy được 1 clip song song.</p>
+            </div>
             <div class="row">
               <label class="field small">Độ dài mặc định<select name="muse.target_sec" class="target-select"></select></label>
               <label class="field small" id="s-target-custom-wrap" hidden>Số giây<input id="s-target-custom" type="number" min="2" max="300"></label>

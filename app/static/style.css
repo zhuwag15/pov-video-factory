@@ -139,3 +139,16 @@ summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 60
 .plan-line:empty { display: none; }
 .plan-line .warn { color: var(--err); font-weight: 600; }
 .clip textarea { min-height: 170px; }
+
+/* ---- Muse Gateway (muse.exe tự host): nạp cookie + trạng thái account ---- */
+.gwbox { border: 1px dashed var(--line); border-radius: 10px; padding: 12px 12px 2px; margin: 2px 0 12px; background: #fbf9f7; }
+.gwbox textarea { width: 100%; min-height: 60px; font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px; line-height: 1.4; padding: 8px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+.gwacc { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 10px; }
+.gwacc .acc { display: flex; align-items: center; gap: 8px; font-size: 13px; background: #fff;
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.gwacc .acc .nm { font-weight: 600; }
+.gwacc .acc .st { color: var(--muted); }
+.gwacc .acc.live .st { color: var(--ok); }
+.gwacc .acc.dead .st { color: var(--err); }
+.gwacc .acc button { margin-left: auto; padding: 3px 10px; font-size: 12px; }

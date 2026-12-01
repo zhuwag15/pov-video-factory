@@ -458,12 +458,85 @@ function onVisionProvider(k, picked) {
 function onMuseProvider(k) {
   const p = presets.muse[k] || {};
   const mock = k === "mock";
+  const gw = k === "gateway";
   $('.keybox[data-sec="muse"]', form).hidden = mock;
+  const gwbox = $('.gwbox[data-sec="muse-gw"]', form);
+  if (gwbox) gwbox.hidden = !gw;
+  const base = form.elements["muse.base_url"];
+  if (gw && (!base.value || /apimart/.test(base.value))) base.value = p.base_url || "http://127.0.0.1:8080";
+  else if (!gw && /127\.0\.0\.1|localhost/.test(base.value || "")) base.value = p.base_url || "https://api.apimart.ai";
+  const key = form.elements["muse.api_key"];
+  key.placeholder = gw ? "Dán admin key mk_admin_... (muse.exe in ra khi khởi động)" : "Dán key vào đây";
   const a = $('[data-keyurl="muse"]', form);
   a.hidden = !p.key_url; a.href = p.key_url || "#";
   $("#muse-models").innerHTML = (p.models || []).map(m => `<option value="${m}">`).join("");
   keyState("muse", k);
+  if (gw) gatewayAccounts(); else $("#gw-accounts").innerHTML = "";
 }
+
+// ------------------------------------------------- Muse Gateway: nạp cookie + account
+function gwMsg(text, ok) {
+  const el = $("#gw-msg");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = "checkmsg" + (text ? (ok ? " ok" : " bad") : "");
+}
+
+function renderGatewayAccounts(accs) {
+  const box = $("#gw-accounts");
+  box.innerHTML = "";
+  if (!accs.length) { box.innerHTML = '<span class="muted">Chưa có account nào trên gateway.</span>'; return; }
+  accs.forEach(a => {
+    const row = document.createElement("div");
+    row.className = "acc " + (a.live ? "live" : "dead");
+    row.innerHTML = '<span class="dot"></span><span class="nm"></span><span class="st"></span>';
+    $(".nm", row).textContent = a.name || a.id;
+    $(".st", row).textContent = (a.live ? "sẵn sàng" : "không sống") + (a.status ? " · " + a.status : "");
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = "Gia hạn";
+    b.onclick = async () => {
+      busy(b, true);
+      try {
+        await api(`/api/providers/muse/account/${encodeURIComponent(a.id)}/renew`, { method: "POST", json: {} });
+        gwMsg("Đã gửi yêu cầu gia hạn.", true);
+        await gatewayAccounts();
+      } catch (e) { gwMsg(e.message, false); }
+      finally { busy(b, false); }
+    };
+    row.appendChild(b);
+    box.appendChild(row);
+  });
+}
+
+async function gatewayAccounts() {
+  const box = $("#gw-accounts");
+  if (!box) return;
+  box.innerHTML = '<span class="muted">Đang đọc danh sách account…</span>';
+  try {
+    const r = await api("/api/providers/muse/accounts");
+    renderGatewayAccounts(r.accounts || []);
+  } catch (e) {
+    box.innerHTML = "";
+    gwMsg(e.message, false);
+  }
+}
+
+const gwAddBtn = $("#gw-add");
+if (gwAddBtn) gwAddBtn.addEventListener("click", async () => {
+  const cookie = $("#gw-cookie").value.trim();
+  const name = $("#gw-name").value.trim() || "acc1";
+  if (!cookie) return gwMsg("Chưa dán cookie — dán chuỗi có hatch_sess=... vào ô trên.", false);
+  const btn = gwAddBtn;
+  busy(btn, true);
+  gwMsg("Đang nạp cookie vào gateway…", true);
+  try {
+    const r = await api("/api/providers/muse/account", { method: "POST", json: { cookie, name } });
+    $("#gw-cookie").value = "";
+    gwMsg("✓ " + (r.message || "Đã nạp cookie."), true);
+    await gatewayAccounts();
+  } catch (e) { gwMsg(e.message, false); }
+  finally { busy(btn, false); }
+});
 
 function onMergeMode(k) {
   $("#merge-desc").textContent = MERGE_MODES[k].desc;

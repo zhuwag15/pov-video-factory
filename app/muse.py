@@ -1,11 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-Client cho Muse Video (muse-video-ext) qua APIMart.
+Client cho Muse Video. Co 2 duong, cung 1 interface (create / wait / download):
 
-  POST {base}/v1/videos/generations   -> data[0].task_id
-  GET  {base}/v1/tasks/{task_id}      -> data.status (completed/failed/...),
-                                         data.result.videos[0].url[0], data.error.message
-Ket qua chi luu 72 gio -> tai ve ngay khi xong.
+  1) "apimart"  -> APIMart (ben thu 3 giu account muse cua ho, tra tien theo clip)
+       POST {base}/v1/videos/generations   -> data[0].task_id
+       GET  {base}/v1/tasks/{task_id}      -> data.status, data.result.videos[0].url[0]
+
+  2) "gateway"  -> muse.exe tu host (dung cookie hatch_sess cua ban) - xem app/gateway.py
+       POST {base}/v1/videos/generations   -> id
+       GET  {base}/v1/jobs/{id}            -> status, output.url
+
+Ket qua APIMart chi luu 72 gio -> tai ve ngay khi xong.
 """
 import time
 import uuid
@@ -179,6 +184,11 @@ class MockMuseClient(object):
 
 
 def make_client(cfg):
-    if (cfg.get("provider") or "").lower() == "mock":
+    p = (cfg.get("provider") or "").lower()
+    if p == "mock":
         return MockMuseClient(cfg)
+    if p == "gateway":
+        # gateway tu host: dung cookie hatch_sess, khong ton phi theo clip
+        from .gateway import GatewayClient
+        return GatewayClient(cfg, error_cls=MuseError)
     return MuseClient(cfg)

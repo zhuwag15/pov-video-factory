@@ -41,7 +41,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 Vào tab **Cài đặt API**:
 
-1. **Muse:** chọn *Muse Video (APIMart)* → dán key → **Kiểm tra & lưu**. Chọn *Mock* nếu muốn thử luồng không tốn tiền.
+1. **Muse:** chọn *Muse Video (APIMart)* → dán key → **Kiểm tra & lưu**. Chọn *Mock* nếu muốn thử luồng không tốn tiền. Có sẵn account Muse (cookie `hatch_sess`) thì chọn *Muse Gateway (muse.exe tự host)* — xem mục dưới.
 2. **AI nhận diện:** bấm chọn **OpenAI**, **Google Gemini**, **Anthropic Claude**, **OpenRouter** hoặc *Khác (tương thích OpenAI)* → dán key → **Kiểm tra & lưu**. App tự điền Base URL, kiểm tra key và **tải danh sách model thật** từ nhà cung cấp, chỉ giữ model nhìn được ảnh. Sau đó chọn model trong danh sách.
 3. Mỗi nhà cung cấp có link **"Lấy key ở đâu?"**.
 
@@ -98,6 +98,56 @@ Chưa làm khớp màu tự động giữa các clip (`eq`/`colorbalance`), vì 
 - Video trên Muse chỉ giữ **72 giờ**. App tải về ngay khi clip xong.
 - Muse **tự sinh âm thanh** cho từng clip và không tắt được. Prompt dặn chỉ fade in ở clip đầu và fade out ở clip cuối, để khi ghép không bị hụt tiếng mỗi 10 giây.
 
+### Đường B — tự host `muse.exe` gateway (dùng cookie `hatch_sess` của bạn)
+
+muse.ai **không có public API**. Thứ duy nhất tồn tại là phiên đăng nhập trên web (cookie `hatch_sess`),
+và `muse.exe` đã làm sẵn phần khó đó (WSS + Noise tới `hatch.metaaivm.com`, tự gia hạn link, quản lý slot)
+rồi mở ra API kiểu OpenAI ở cổng cục bộ. App chỉ nói chuyện HTTP với gateway:
+
+```
+App  --HTTP-->  muse.exe (gateway :PORT)  --WSS + Noise-->  muse.ai
+                   ^
+                   +-- cookie hatch_sess nạp 1 lần qua Admin API
+```
+
+**5 bước, làm 1 lần:**
+
+1. Chạy `muse.exe` trên máy Windows. Nó in ra `listen` (cổng) và `admin_key` (`mk_admin_...`).
+   Không thấy nữa thì chạy `muse info`.
+2. Trong app: **Cài đặt API** → chọn *Muse Gateway* → dán **admin key** → sửa **Base URL** nếu gateway
+   không cùng máy với app (ví dụ `http://192.168.1.20:8080`) → bấm **Kiểm tra & lưu**.
+   App tự tạo một key riêng cho mình (`mk_live_...`) từ admin key và lưu ở `data/settings.json`.
+3. Khung **"Cookie muse.ai"** hiện ra → dán chuỗi `datr=...; sb=...; hatch_sess=...` → **Nạp cookie vào gateway**.
+   Lấy ở muse.ai (đã đăng nhập) → F12 → Application → Cookies → `https://muse.ai`.
+   Copy cả `datr`, `sb`: gateway dùng chúng để tự gia hạn link, thiếu thì cookie chết sớm.
+4. Bấm **Kiểm tra & lưu** lần nữa: phải thấy `Gateway OK · 1/1 account sẵn sàng`.
+5. Tạo job như bình thường. Mỗi account chạy được **1 clip song song**, muốn chạy 4 clip cùng lúc thì
+   nạp 4 account.
+
+**Cookie không nằm trong app.** Nó đi thẳng từ server này sang gateway (1 lần POST), app không lưu,
+trình duyệt không thấy. App chỉ giữ admin key + key app (đều bị che `****` khi trả ra UI).
+
+**Gateway ở máy khác (app chạy Docker/Proxmox, gateway chạy Windows):**
+
+- Base URL = `http://<ip-may-windows>:<cong>`, mở firewall cổng đó cho IP của máy chạy app.
+- **Đừng** mở cổng gateway ra Internet: ai vào được cổng là dùng account Muse của bạn. Chỉ LAN,
+  hoặc WireGuard/Tailscale giữa 2 máy.
+- Docker: thêm `extra_hosts` nếu dùng tên máy, hoặc cứ dùng IP LAN.
+
+**Khi có lỗi:**
+
+| Thông báo | Nghĩa |
+|---|---|
+| `Không kết nối được gateway ở ...` | muse.exe chưa chạy / sai cổng / firewall chặn |
+| `... 401: invalid admin key` | dán nhầm key app (`mk_live_`) vào ô admin key |
+| `Gateway OK ... nhưng chưa có account` | chưa nạp cookie (bước 3) |
+| `... không cái nào sống` | cookie hết hạn → nạp cookie mới hoặc bấm **Gia hạn** |
+| `Gateway từ chối key của app` | gateway restart đổi key → bấm **Kiểm tra & lưu** lại (app tự tạo key mới) |
+
+Đường này **không tốn phí theo clip** (dùng hạn mức account của bạn), nhưng phải có 1 máy Windows
+chạy `muse.exe` thường trực. `muse.exe` là PE32+ nên **không chạy native trên VPS Linux**;
+muốn bỏ Windows thì phải tự port tầng Noise (1–2 tuần, dễ vỡ khi muse đổi).
+
 ## Lỗi giữa chừng, chạy tiếp, làm lại
 
 - Trạng thái job lưu ở `data/jobs/<id>/job.json`. Lỗi mạng, hết thời gian chờ hay restart server đều chạy tiếp được bằng nút **Chạy tiếp**: clip đã xong không bị tạo lại, task Muse đã gửi thì được hỏi lại bằng `task_id` cũ.
@@ -117,7 +167,8 @@ Chưa làm khớp màu tự động giữa các clip (`eq`/`colorbalance`), vì 
 app/
   main.py        FastAPI: API + phục vụ giao diện
   jobs.py        job, hàng đợi, pipeline nối clip
-  muse.py        client Muse (APIMart) + client mock
+  muse.py        client Muse: APIMart / gateway tự host / mock (cùng 1 interface)
+  gateway.py     client cho muse.exe gateway: tạo job, chờ, tải, nạp cookie, pool account
   vision.py      AI nhận diện ảnh (OpenAI-compatible / Anthropic)
   providers.py   danh sách nhà cung cấp, kiểm tra key, tải danh sách model
   media.py       ffmpeg/Pillow: ảnh 9:16, frame cuối, ghép Nhanh/Mượt

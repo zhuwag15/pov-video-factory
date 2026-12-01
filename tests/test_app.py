@@ -399,3 +399,11 @@ def test_key_dan_kem_khoang_trang_xuong_dong(client):
     assert not r["ok"] and "sk-ant-api03-" in r["message"]
     r = providers.list_vision_models({"provider": "anthropic", "api_key": "sk-ant-oat01-x"})
     assert not r["ok"] and "token đăng nhập" in r["message"]
+
+
+def test_401_hien_loi_goc_cua_nha_cung_cap():
+    def h(req):
+        return httpx.Response(401, json={"error": {"message": "Incorrect API key provided: sk-proj-****abcd."}})
+    r = providers.list_vision_models({"provider": "openai", "api_key": "sk-proj-1234567890abcd"},
+                                     transport=httpx.MockTransport(h))
+    assert "Incorrect API key provided" in r["message"] and "22 ký tự" in r["message"] and "sk-proj…abcd" in r["message"]

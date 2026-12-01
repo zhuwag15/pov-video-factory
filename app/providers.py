@@ -88,9 +88,25 @@ def public_presets():
     return {"vision": VISION_PROVIDERS, "muse": MUSE_PROVIDERS}
 
 
+def _provider_msg(r):
+    try:
+        j = r.json()
+    except ValueError:
+        return (r.text or "")[:200]
+    e = j.get("error")
+    if isinstance(e, dict):
+        return str(e.get("message") or e.get("type") or "")[:300]
+    if isinstance(e, list) and e and isinstance(e[0], dict):  # Gemini
+        return str((e[0].get("error") or {}).get("message") or "")[:300]
+    return str(e or j.get("message") or "")[:300]
+
+
 def _http_err(r, provider=None):
     if r.status_code in (401, 403):
         msg = "API key không hợp lệ hoặc không có quyền (HTTP %d)." % r.status_code
+        detail = _provider_msg(r)
+        if detail:
+            msg += " Nhà cung cấp trả về: “%s”." % detail
         if provider == "anthropic":
             msg += (" Key Claude API phải bắt đầu bằng sk-ant-api03-, tạo ở console Anthropic (trả tiền theo"
                     " lượt dùng). Gói Claude Pro/Max trên claude.ai không dùng được làm API key.")
@@ -134,7 +150,10 @@ def list_vision_models(cfg, transport=None):
     except httpx.HTTPError as e:
         return {"ok": False, "models": [], "message": "Không kết nối được %s: %s" % (base, e)}
     if r.status_code >= 400:
-        return {"ok": False, "models": [], "message": _http_err(r, prov)}
+        res = {"ok": False, "models": [], "message": _http_err(r, prov)}
+        k = cfg["api_key"]
+        res["message"] += " (App đã gửi key dài %d ký tự, %s…%s)" % (len(k), k[:7], k[-4:]) if len(k) > 12 else ""
+        return res
     try:
         data = r.json().get("data") or r.json().get("models") or []
     except ValueError:

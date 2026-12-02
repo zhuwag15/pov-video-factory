@@ -196,8 +196,10 @@ def concat_smooth(clips, dst, xfade=0.3, trim_frames=3, loudnorm=True, w=TARGET_
     f = []
     for i, L in enumerate(lens):
         st = trim_sec if i else 0.0
-        f.append("[%d:V:0]%s,trim=start=%.4f:duration=%.4f,setpts=PTS-STARTPTS[v%d]"
-                 % (i, _vnorm(w, h, fps), st, L, i))
+        # ffmpeg 7.x: setpts xoa frame_rate cua link (thanh 1/0) -> xfade tu choi
+        # ("inputs needs to be a constant frame rate"). Dat lai fps SAU setpts.
+        f.append("[%d:V:0]%s,trim=start=%.4f:duration=%.4f,setpts=PTS-STARTPTS,fps=%d[v%d]"
+                 % (i, _vnorm(w, h, fps), st, L, fps, i))
         ain = silent.get(i, i)
         f.append("[%d:a:0]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
                  "atrim=start=%.4f,asetpts=PTS-STARTPTS,apad,atrim=duration=%.4f[a%d]"

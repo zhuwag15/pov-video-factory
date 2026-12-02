@@ -568,3 +568,24 @@ def test_ghep_muot_loi_thi_du_phong(client, monkeypatch):
     j = client.post("/api/jobs/%s/remerge" % j["id"]).json()
     assert j["status"] == "done" and j["merge"]["mode"] == "fast" and "ghép nhanh" in j["step"]
     assert media.probe(d / "final.mp4")["has_video"]
+
+
+def test_filtergraph_dat_fps_sau_setpts(tmp_path, monkeypatch):
+    """ffmpeg 7.x: setpts lam mat frame_rate -> xfade loi. Moi nhanh video phai co fps SAU setpts."""
+    seen = {}
+    real_run = media._run
+
+    def spy(cmd, timeout=600):
+        if "-filter_complex" in cmd:
+            seen["fc"] = cmd[cmd.index("-filter_complex") + 1]
+        return real_run(cmd, timeout)
+    monkeypatch.setattr(media, "_run", spy)
+    import subprocess
+    a = tmp_path / "a.mp4"
+    subprocess.run([media.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=720x1280:rate=30:duration=2",
+                    "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    str(a)], check=True)
+    media.concat_smooth([a, a, a], tmp_path / "o.mp4")
+    branches = [b for b in seen["fc"].split(";") if "setpts=PTS-STARTPTS" in b and "[v" in b]
+    assert len(branches) == 3
+    assert all(b.split("setpts=PTS-STARTPTS", 1)[1].startswith(",fps=30") for b in branches)

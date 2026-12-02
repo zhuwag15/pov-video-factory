@@ -26,13 +26,18 @@ AUDIO_ENC = ["-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2"]
 
 
 class MediaError(RuntimeError):
-    pass
+    def __init__(self, msg, log=""):
+        super().__init__(msg)
+        self.log = log
 
 
 def _run(cmd, timeout=600):
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if p.returncode != 0:
-        raise MediaError("ffmpeg loi: %s" % (p.stderr or "")[-800:])
+        err = (p.stderr or "").strip()
+        # giu ca dau (nguyen nhan goc) lan cuoi (hau qua)
+        short = err if len(err) <= 900 else err[:450] + "\n…\n" + err[-450:]
+        raise MediaError("ffmpeg lỗi: %s" % short, log=err)
     return p
 
 
@@ -74,11 +79,12 @@ def small_preview_uri(path, max_side=1024):
 
 
 def probe(path):
-    p = _run([FFPROBE, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,duration",
+    p = _run([FFPROBE, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,duration:stream_disposition=attached_pic",
               "-of", "json", str(path)], timeout=60)
     info = json.loads(p.stdout or "{}")
     streams = info.get("streams", [])
-    v = next((s for s in streams if s.get("codec_type") == "video"), {})
+    v = next((s for s in streams if s.get("codec_type") == "video"
+              and not (s.get("disposition") or {}).get("attached_pic")), {})
     return {
         "duration": float((info.get("format") or {}).get("duration") or 0),
         "width": v.get("width"),
@@ -116,7 +122,7 @@ def normalize_clip(src, dst, w=TARGET_W, h=TARGET_H, fps=FPS):
     cmd = [FFMPEG, "-y", "-v", "error", "-i", str(src)]
     if not info["has_audio"]:
         cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
-    cmd += ["-map", "0:v:0", "-map", "0:a:0" if info["has_audio"] else "1:a:0",
+    cmd += ["-map", "0:V:0", "-map", "0:a:0" if info["has_audio"] else "1:a:0",
             "-vf", _vnorm(w, h, fps)] + VIDEO_ENC + AUDIO_ENC + [
             "-shortest", "-movflags", "+faststart", str(dst)]
     _run(cmd)
@@ -187,10 +193,10 @@ def concat_smooth(clips, dst, xfade=0.3, trim_frames=3, loudnorm=True, w=TARGET_
     f = []
     for i, L in enumerate(lens):
         st = trim_sec if i else 0.0
-        f.append("[%d:v]%s,trim=start=%.4f:duration=%.4f,setpts=PTS-STARTPTS[v%d]"
+        f.append("[%d:V:0]%s,trim=start=%.4f:duration=%.4f,setpts=PTS-STARTPTS[v%d]"
                  % (i, _vnorm(w, h, fps), st, L, i))
         ain = silent.get(i, i)
-        f.append("[%d:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
+        f.append("[%d:a:0]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
                  "atrim=start=%.4f,asetpts=PTS-STARTPTS,apad,atrim=duration=%.4f[a%d]"
                  % (ain, st, L, i))
     if len(clips) == 1:

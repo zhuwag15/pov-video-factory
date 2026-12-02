@@ -377,17 +377,60 @@ def merge_clips(job_id, s=None):
             media.concat_clips(clips, tmp, d / "tmp")
         info = {"xfade": 0}
     else:
-        update(job_id, lambda j: j.update(step="Đang ghép mượt %d clip (crossfade %.2fs, chuẩn âm lượng)" % (n, g["xfade_sec"])))
-        info = media.concat_smooth(clips, tmp, xfade=g["xfade_sec"], trim_frames=g["trim_frames"],
-                                   loudnorm=g["loudnorm"])
+        info = _merge_smooth_with_fallback(job_id, clips, tmp, g, d)
     final = d / "final.mp4"
     os.replace(tmp, final)
     dur = media.probe(final)["duration"]
-    merge_info = {"mode": g["mode"], "xfade_sec": info.get("xfade", 0),
-                  "trim_frames": g["trim_frames"] if g["mode"] == "smooth" else 0,
-                  "loudnorm": bool(g["loudnorm"]) if g["mode"] == "smooth" else False}
-    return update(job_id, lambda j: j.update(status="done", step="Xong", final=final.name,
+    mode = info.get("mode", g["mode"])
+    merge_info = {"mode": mode, "xfade_sec": info.get("xfade", 0),
+                  "trim_frames": g["trim_frames"] if mode == "smooth" else 0,
+                  "loudnorm": bool(g["loudnorm"]) if mode == "smooth" else False,
+                  "note": info.get("note")}
+    step = "Xong" if not info.get("note") else "Xong (%s)" % info["note"]
+    return update(job_id, lambda j: j.update(status="done", step=step, final=final.name,
                                              final_duration=round(dur, 2), merge=merge_info))
+
+
+def _merge_smooth_with_fallback(job_id, clips, tmp, g, d):
+    """Muot -> (loi) chuan hoa tung clip roi Muot lai -> (loi) Nhanh. Luon ra video neu co the.
+    Log ffmpeg day du ghi vao merge_error.log de chan doan."""
+    n = len(clips)
+    log = d / "merge_error.log"
+    kw = dict(xfade=g["xfade_sec"], trim_frames=g["trim_frames"], loudnorm=g["loudnorm"])
+    update(job_id, lambda j: j.update(step="Đang ghép mượt %d clip (crossfade %.2fs, chuẩn âm lượng)" % (n, g["xfade_sec"])))
+    try:
+        info = media.concat_smooth(clips, tmp, **kw)
+        log.unlink(missing_ok=True)
+        return info
+    except media.MediaError as e1:
+        log.write_text("== Lần 1: ghép mượt trực tiếp ==\n%s\n" % (e1.log or e1), encoding="utf-8")
+
+    update(job_id, lambda j: j.update(step="Ghép mượt lỗi — chuẩn hóa từng clip rồi ghép lại"))
+    work = d / "tmp"
+    work.mkdir(exist_ok=True)
+    normed = []
+    try:
+        for i, c in enumerate(clips, 1):
+            nf = work / ("smooth_norm_%02d.mp4" % i)
+            media.normalize_clip(c, nf)
+            normed.append(nf)
+        info = media.concat_smooth(normed, tmp, **kw)
+        info["note"] = "đã chuẩn hóa clip trước khi ghép"
+        return info
+    except media.MediaError as e2:
+        with open(log, "a", encoding="utf-8") as f:
+            f.write("== Lần 2: chuẩn hóa rồi ghép mượt ==\n%s\n" % (e2.log or e2))
+    finally:
+        for nf in normed:
+            nf.unlink(missing_ok=True)
+
+    update(job_id, lambda j: j.update(step="Ghép mượt vẫn lỗi — chuyển sang ghép nhanh (cắt thẳng)"))
+    if n == 1:
+        media.normalize_clip(clips[0], tmp)
+    else:
+        media.concat_clips(clips, tmp, work)
+    return {"xfade": 0, "mode": "fast",
+            "note": "ghép mượt lỗi nên đã ghép nhanh — xem merge_error.log"}
 
 
 def remerge(job_id):

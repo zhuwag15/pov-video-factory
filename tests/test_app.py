@@ -514,3 +514,57 @@ def test_mac_dinh_moi_khong_dung_ai():
 def pov_prompt_lens(cat):
     from app import pov_prompt
     return pov_prompt.CATEGORIES[cat]["lens"]
+
+
+# ---------------------------------------------------------------- ghep: anh bia nhung + chuoi du phong
+def _clip_with_cover(path, tmp_path):
+    import subprocess
+    raw, cover = tmp_path / "raw.mp4", tmp_path / "cover.jpg"
+    subprocess.run([media.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=720x1280:rate=30:duration=2",
+                    "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    str(raw)], check=True)
+    Image.new("RGB", (300, 300), (9, 9, 9)).save(cover)
+    # anh bia la stream video DAU TIEN -> [0:v] cu se chon nham
+    subprocess.run([media.FFMPEG, "-v", "error", "-y", "-i", str(cover), "-i", str(raw),
+                    "-map", "0", "-map", "1", "-c", "copy", "-disposition:v:0", "attached_pic", str(path)], check=True)
+    return path
+
+
+def test_ghep_bo_qua_anh_bia(tmp_path):
+    a = _clip_with_cover(tmp_path / "a.mp4", tmp_path)
+    info = media.probe(a)
+    assert (info["width"], info["height"]) == (720, 1280) and info["vduration"] > 1.5
+    r = media.concat_smooth([a, a], tmp_path / "o.mp4", xfade=0.3, trim_frames=3)
+    o = media.probe(tmp_path / "o.mp4")
+    assert abs(o["duration"] - r["duration"]) < 0.15 and abs(r["duration"] - 3.6) < 0.1
+    media.normalize_clip(a, tmp_path / "n.mp4")
+    assert media.probe(tmp_path / "n.mp4")["width"] == 720
+
+
+def test_ghep_muot_loi_thi_du_phong(client, monkeypatch):
+    client.put("/api/settings", json={"muse": {"provider": "mock", "clips": 2, "clip_seconds": 2}})
+    j = client.post("/api/jobs", files={"image": ("a.png", _png(), "image/png")}).json()
+    client.post("/api/jobs/%s/start" % j["id"])
+    j = _wait(client, j["id"])
+    assert j["status"] == "done"
+
+    real = media.concat_smooth
+    calls = {"n": 0}
+
+    def flaky(*a, **k):          # lan 1 loi, lan 2 (sau chuan hoa) chay that
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise media.MediaError("ffmpeg lỗi: Error reinitializing filters!", log="FULL LOG 1")
+        return real(*a, **k)
+    monkeypatch.setattr(media, "concat_smooth", flaky)
+    j = client.post("/api/jobs/%s/remerge" % j["id"]).json()
+    assert j["status"] == "done" and j["merge"]["mode"] == "smooth" and "chuẩn hóa" in j["merge"]["note"]
+    d = jobs.job_dir(j["id"])
+    assert "FULL LOG 1" in (d / "merge_error.log").read_text(encoding="utf-8")
+
+    def always_bad(*a, **k):
+        raise media.MediaError("ffmpeg lỗi: hỏng", log="FULL LOG X")
+    monkeypatch.setattr(media, "concat_smooth", always_bad)
+    j = client.post("/api/jobs/%s/remerge" % j["id"]).json()
+    assert j["status"] == "done" and j["merge"]["mode"] == "fast" and "ghép nhanh" in j["step"]
+    assert media.probe(d / "final.mp4")["has_video"]

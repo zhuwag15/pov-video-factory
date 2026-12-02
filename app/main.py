@@ -142,14 +142,20 @@ def list_jobs():
 
 
 @app.post("/api/jobs")
-def create_job(image: UploadFile = File(...), hint: str = Form(""), analyze: bool = Form(True)):
+def create_job(image: UploadFile = File(...), hint: str = Form(""), analyze: bool = Form(False),
+               name: str = Form(""), category: str = Form(""), shop: str = Form(""),
+               details: str = Form(""), outfit: str = Form(""), nails: str = Form("")):
+    """Mac dinh KHONG goi AI: nguoi dung chon danh muc + ten, app tao prompt ngay.
+    analyze=true -> goi AI nhan dien (can key trong Cai dat)."""
     # def thuong (khong async): FastAPI chay trong threadpool, goi AI khong chan event loop
     data = image.file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "Ảnh quá lớn (tối đa 15 MB)")
     if not data:
         raise HTTPException(400, "Ảnh rỗng")
-    job = _guard(jobs.create, data, hint)
+    product = None if analyze else {"name": name, "category": category, "shop": shop,
+                                    "details": details, "outfit": outfit, "nails": nails}
+    job = _guard(jobs.create, data, hint, product)
     if analyze:
         try:
             job = jobs.analyze(job["id"])

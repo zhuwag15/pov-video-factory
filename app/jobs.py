@@ -90,7 +90,11 @@ def delete(job_id):
 
 
 # ----------------------------------------------------------------- tao job
-def create(image_bytes, hint=""):
+PRODUCT_FIELDS = ("name", "shop", "category", "details", "outfit", "nails", "accessories", "animal")
+
+
+def create(image_bytes, hint="", product=None):
+    """product (tuy chon): nguoi dung tu nhap -> tao prompt ngay, khong can AI nhan dien."""
     job_id = uuid.uuid4().hex[:16]
     d = job_dir(job_id)
     d.mkdir(parents=True, exist_ok=True)
@@ -120,6 +124,15 @@ def create(image_bytes, hint=""):
         "clips": [],
         "final": None,
     }
+    if product is not None:
+        p = {k: str(product.get(k) or "").strip() for k in PRODUCT_FIELDS}
+        p["name"] = p["name"] or "Sản phẩm"
+        p["category"] = p["category"] if p["category"] in pp.CATEGORIES else "khac"
+        p["outfit"] = p["outfit"] or s["prompt"]["default_outfit"]
+        p["nails"] = p["nails"] or s["prompt"]["default_nails"]
+        job["product"] = p
+        job["step"] = "Đã tải ảnh · tạo prompt từ thông tin bạn nhập"
+        _rebuild_prompts(job, s)
     return save(job)
 
 
@@ -178,8 +191,7 @@ def edit(job_id, product=None, prompts=None, clip_count=None, clip_seconds=None,
             raise RuntimeError("Job đang chạy, đợi xong hoặc lỗi rồi mới sửa.")
         changed_struct = False
         if product is not None:
-            allowed = ("name", "shop", "category", "details", "outfit", "nails", "accessories", "animal")
-            j["product"].update({k: str(v) for k, v in product.items() if k in allowed})
+            j["product"].update({k: str(v) for k, v in product.items() if k in PRODUCT_FIELDS})
         old_n, old_c = j["clip_count"], j["clip_seconds"]
         if clip_seconds is not None:
             j["clip_seconds"] = max(2, min(10, int(clip_seconds)))

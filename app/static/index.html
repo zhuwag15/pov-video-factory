@@ -30,11 +30,26 @@
           </div>
           <img id="drop-preview" alt="" hidden>
         </label>
-        <label class="field">Ghi chú cho AI <span class="muted">(không bắt buộc)</span>
-          <input id="hint" placeholder="VD: túi da bò thật, màu nâu bò; shop Leather Mini">
+        <div class="grid-up">
+          <label class="field">Danh mục
+            <select id="u-category"></select>
+          </label>
+          <label class="field">Tên sản phẩm
+            <input id="u-name" placeholder="VD: Giày sneaker nữ đế cao 5cm">
+          </label>
+          <label class="field">Shop <span class="muted">(không bắt buộc)</span>
+            <input id="u-shop" placeholder="VD: Sneaker House">
+          </label>
+          <label class="field">Đặc điểm nổi bật <span class="muted">(không bắt buộc, giúp Muse giữ đúng sản phẩm)</span>
+            <input id="u-details" placeholder="VD: da trắng, đế cao su xám, logo N bên hông">
+          </label>
+        </div>
+        <label class="check" id="u-ai-wrap" hidden>
+          <input id="u-ai" type="checkbox"> Dùng AI nhận diện ảnh thay vì tự nhập (cần key trong Cài đặt)
         </label>
+        <input id="hint" type="hidden">
         <div class="row">
-          <button id="btn-analyze" class="primary" disabled>Nhận diện &amp; tạo prompt</button>
+          <button id="btn-analyze" class="primary" disabled>Tải ảnh &amp; tạo prompt</button>
           <span id="upload-status" class="muted"></span>
         </div>
       </div>
@@ -176,7 +191,8 @@
           </div>
 
           <div class="card">
-            <h2>② Nhận diện ảnh — chọn AI</h2>
+            <h2>② Nhận diện ảnh bằng AI <span class="muted">(không bắt buộc)</span></h2>
+            <p class="muted small-note" style="margin:-6px 0 12px">Mặc định bạn tự chọn danh mục và nhập tên khi tải ảnh. Chỉ cần cài phần này nếu muốn AI tự điền.</p>
             <div class="pills" data-group="vision.provider"></div>
             <input type="hidden" name="vision.provider">
             <div class="keybox" data-sec="vision">

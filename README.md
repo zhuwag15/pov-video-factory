@@ -2,7 +2,7 @@
 
 Web app tạo video POV affiliate (TikTok/Shopee, dọc 9:16) từ **một ảnh sản phẩm**:
 
-1. **Tải ảnh** → AI nhận diện sản phẩm (tên, danh mục, đặc điểm, gợi ý trang phục và màu móng).
+1. **Tải ảnh** và **tự chọn danh mục, nhập tên sản phẩm** (mặc định, không cần AI). Có thể bật *AI nhận diện ảnh* trong Cài đặt nếu muốn AI tự điền.
 2. **Sinh prompt** cho từng clip bằng `app/pov_prompt.py`. Prompt được ghép từ template có sẵn (10 danh mục, mỗi danh mục có góc quay và luật vật lý riêng), không do LLM viết tự do. Bạn sửa được trước khi chạy.
 3. **Chọn độ dài video** (15 giây … 5 phút, hoặc tự nhập). App tự tính số clip, rồi **gọi Muse Video** (`muse-video-ext` qua APIMart), mỗi clip tối đa 10 giây:
    - clip 1: ảnh tham chiếu là ảnh sản phẩm (đã đưa về 9:16, nền mờ, không cắt mất sản phẩm)

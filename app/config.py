@@ -32,8 +32,8 @@ DEFAULTS = {
     "vision": {
         # openai | gemini | anthropic | openrouter | custom (tuong thich OpenAI) | none
         # (xem app/providers.py — base_url de trong thi lay mac dinh cua nha cung cap)
-        "provider": "openai",
-        "base_url": "https://api.openai.com/v1",
+        "provider": "none",
+        "base_url": "",
         "api_key": "",
         "model": "gpt-4o-mini",
         # kieu API cho nha cung cap tuong thich OpenAI: auto | chat (/chat/completions) | responses (/responses)

@@ -476,9 +476,41 @@ def test_job_nho_kieu_responses(client, monkeypatch):
     client.put("/api/settings", json={"vision": {"provider": "custom", "base_url": "https://relay.example/v1",
                                                  "api_key": "sk-x-123456789"}})
     assert config.load()["vision"]["api_style"] == "auto"
-    j = client.post("/api/jobs", files={"image": ("a.png", _png(), "image/png")}).json()
+    j = client.post("/api/jobs", files={"image": ("a.png", _png(), "image/png")},
+                    data={"analyze": "true"}).json()
     assert j["product"]["category"] == "giay"
     assert config.load()["vision"]["api_style"] == "responses"
     # doi nha cung cap -> ve auto
     client.put("/api/settings", json={"vision": {"provider": "gemini", "api_key": "AIza-123456789"}})
     assert config.load()["vision"]["api_style"] == "auto"
+
+
+
+def test_tu_nhap_san_pham_khong_goi_ai(client, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("khong duoc goi AI")
+    monkeypatch.setattr(vision, "analyze", boom)
+    # ke ca khi da cai key AI, mac dinh van khong goi
+    client.put("/api/settings", json={"vision": {"provider": "openai", "api_key": "sk-test-123456789"}})
+    j = client.post("/api/jobs", files={"image": ("a.png", _png(), "image/png")}, data={
+        "name": "Giày sneaker nữ đế cao 5cm", "category": "giay", "shop": "Sneaker House",
+        "details": "da trắng, đế xám"}).json()
+    assert j["error"] is None and j["analysis"] is None
+    assert j["product"]["category"] == "giay" and j["product"]["name"] == "Giày sneaker nữ đế cao 5cm"
+    p1 = j["clips"][0]["prompt"]
+    assert 'chiếc giày "Giày sneaker nữ đế cao 5cm", shop Sneaker House' in p1
+    assert "Đặc điểm nhận diện theo ảnh thật: da trắng, đế xám." in p1
+    assert pov_prompt_lens("giay") in p1
+    # danh muc la / bo trong -> khoi "khac", ten mac dinh
+    j = client.post("/api/jobs", files={"image": ("a.png", _png(), "image/png")},
+                    data={"category": "xe-may"}).json()
+    assert j["product"]["category"] == "khac" and j["product"]["name"] == "Sản phẩm"
+
+
+def test_mac_dinh_moi_khong_dung_ai():
+    assert config.DEFAULTS["vision"]["provider"] == "none"
+
+
+def pov_prompt_lens(cat):
+    from app import pov_prompt
+    return pov_prompt.CATEGORIES[cat]["lens"]

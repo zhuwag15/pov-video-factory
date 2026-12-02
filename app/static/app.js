@@ -98,8 +98,16 @@ function resetCreate() {
   $("#drop-preview").hidden = true;
   $("#file").value = "";
   $("#hint").value = "";
+  ["#u-name", "#u-shop", "#u-details"].forEach(sel => ($(sel).value = ""));
+  $("#u-category").innerHTML = categories.map(c =>
+    `<option value="${c.key}">${c.key} — ${c.label}</option>`).join("");
+  $("#u-category").value = categories.some(c => c.key === "giay") ? "giay" : "khac";
+  $("#u-ai").checked = false;
   $("#btn-analyze").disabled = true;
   $("#upload-status").textContent = "";
+  api("/api/settings").then(st => {
+    $("#u-ai-wrap").hidden = st.vision.provider === "none" || !st.vision.api_key_set;
+  }).catch(() => {});
 }
 function pick(f) {
   if (!f || !f.type.startsWith("image/")) return toast("Hãy chọn file ảnh", true);
@@ -123,10 +131,16 @@ $("#btn-analyze").addEventListener("click", async () => {
   if (!pickedFile) return;
   const btn = $("#btn-analyze");
   busy(btn, true);
-  $("#upload-status").textContent = "Đang tải ảnh và nhận diện…";
+  const useAI = $("#u-ai").checked;
+  $("#upload-status").textContent = useAI ? "Đang tải ảnh và nhận diện…" : "Đang tải ảnh…";
   const fd = new FormData();
   fd.append("image", pickedFile);
-  fd.append("hint", $("#hint").value);
+  fd.append("analyze", useAI ? "true" : "false");
+  fd.append("hint", $("#u-name").value);
+  fd.append("name", $("#u-name").value);
+  fd.append("category", $("#u-category").value);
+  fd.append("shop", $("#u-shop").value);
+  fd.append("details", $("#u-details").value);
   try {
     const j = await api("/api/jobs", { method: "POST", body: fd });
     location.hash = "#/job/" + j.id;
@@ -173,6 +187,7 @@ function fillProduct() {
   $("#j-target-custom-wrap").hidden = $("#j-target").value !== "custom";
   $("#j-secs").value = job.clip_seconds;
   updateTotal();
+  $("#btn-reanalyze").hidden = !job.analysis;
   const a = job.analysis;
   $("#conf").textContent = a && a.confidence != null ? `AI chắc ${Math.round(a.confidence * 100)}%` : "";
 }
@@ -667,7 +682,6 @@ async function refreshBanner() {
     const s = saved || await api("/api/settings");
     const need = [];
     if (s.muse.provider !== "mock" && !s.muse.api_key_set) need.push("key Muse");
-    if (s.vision.provider !== "none" && !s.vision.api_key_set) need.push("key AI nhận diện");
     b.hidden = !need.length;
     b.innerHTML = need.length ? `Chưa có ${need.join(" và ")}. <a href="#/settings">Vào Cài đặt API</a> → chọn nhà cung cấp → dán key → <b>Kiểm tra &amp; lưu</b>.` : "";
   } catch (_) { b.hidden = true; }

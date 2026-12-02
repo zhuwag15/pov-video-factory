@@ -182,7 +182,10 @@ def concat_smooth(clips, dst, xfade=0.3, trim_frames=3, loudnorm=True, w=TARGET_
 
     cmd = [FFMPEG, "-y", "-v", "error"]
     for c in clips:
-        cmd += ["-i", c]
+        # ffmpeg 7.x: thong so frame doi giua chung (mau/kich thuoc/kenh am) -> mac dinh khoi tao lai
+        # filtergraph; graph co xfade/acrossfade khong khoi tao lai duoc -> "Error reinitializing
+        # filters!". Tat reinit: scale/fps/format/aformat phia sau tu chuan hoa frame.
+        cmd += ["-reinit_filter", "0", "-i", c]
     silent = {}
     for i, info in enumerate(infos):
         if not info["has_audio"]:
